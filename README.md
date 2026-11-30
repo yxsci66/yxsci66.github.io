@@ -4,7 +4,7 @@
 
 ## 写作与发布
 
-从网站的 `/admin/` 进入 [Pages CMS](https://app.pagescms.org/)，使用自己的 GitHub 账号打开私有仓库 `yxsci66/harlen-blog-content`。首次使用按 [后台连接说明](docs/editorial-setup.md) 安装应用并设置专用发布凭据。
+从网站的 `/admin/` 进入 [Pages CMS](https://app.pagescms.org/)，使用自己的 GitHub 账号打开私有仓库 `yxsci66/harlan-blog-content`。首次使用按 [后台连接说明](docs/editorial-setup.md) 安装应用并设置专用发布凭据。
 
 手机、平板和电脑使用同一后台。正文支持可视化编辑和 Markdown 源码模式，文章可以设置日期、标签、分类和可见性。
 
@@ -29,7 +29,7 @@
 ## 仓库与发布边界
 
 - 本公开仓库 `main` 存网站代码和五篇已公开的开发样例。不要在这里写私有稿件、口令或令牌。
-- 私有 `harlen-blog-content` 保存原稿、媒体、发布快照、线上记录与口令。仅本人具有人工访问权限。
+- 私有 `harlan-blog-content` 保存原稿、媒体、发布快照、线上记录与口令。仅本人具有人工访问权限。
 - 私有 Actions 使用已验证的 `PUBLIC_CODE_SHA` 构建当前已发布快照，审查输出后，将静态成品推到本仓库 `site-release`。
 - 公开工作流只部署指定完整 SHA 的已审查成品，永远不读取私有仓库。`main` 推送运行验证，不直接重发开发样例。
 
