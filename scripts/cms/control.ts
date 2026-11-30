@@ -1,7 +1,7 @@
 import { digest, requireValue, UUID } from './content.ts';
 import type { Operation } from './transaction.ts';
 export function parseControl(payload: any): Operation {
-  requireValue(payload?.source === 'pages-cms' && payload.repository?.owner === 'yxsci66' && payload.repository?.repo === 'harlen-blog-content' && payload.repository?.ref === 'main', 'Unexpected control repository');
+  requireValue(payload?.source === 'pages-cms' && payload.repository?.owner === 'yxsci66' && payload.repository?.repo === 'harlan-blog-content' && payload.repository?.ref === 'main', 'Unexpected control repository');
   requireValue(payload.triggeredBy?.githubUsername?.toLowerCase() === 'yxsci66', 'Only the repository owner can publish');
   const timestamp = Date.parse(payload.triggeredAt);
   requireValue(Number.isFinite(timestamp) && timestamp <= Date.now() + 5 * 60 * 1000 && timestamp >= Date.now() - 24 * 60 * 60 * 1000, 'Expired control request');

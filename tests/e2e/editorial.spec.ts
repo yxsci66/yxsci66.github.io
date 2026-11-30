@@ -11,7 +11,7 @@ test('CMS entry explains manual save and separate publishing', async ({ page }) 
   await page.goto('/admin/');
   await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', 'noindex');
   await expect(page.getByRole('link', { name: '打开 Pages CMS ↗' })).toHaveAttribute('href', 'https://app.pagescms.org/');
-  await expect(page.getByText('yxsci66/harlen-blog-content', { exact: true })).toBeVisible();
+  await expect(page.getByText('yxsci66/harlan-blog-content', { exact: true })).toBeVisible();
   await expect(page.getByText(/保存不会自动发布/)).toBeVisible();
 });
 

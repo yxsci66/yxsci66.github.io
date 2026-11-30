@@ -34,7 +34,7 @@ if (command === 'prepare') {
   await persistCheckpoint(privateRoot, state);
   console.log('Saved drafts indexed; live snapshots unchanged.');
 } else if (command === 'request' || command === 'resume-push') {
-  requireValue(process.env.GITHUB_ACTIONS === 'true' && process.env.GITHUB_REPOSITORY === 'yxsci66/harlen-blog-content' && process.env.GITHUB_REF === 'refs/heads/main', 'Publication runs only in the private main workflow');
+  requireValue(process.env.GITHUB_ACTIONS === 'true' && process.env.GITHUB_REPOSITORY === 'yxsci66/harlan-blog-content' && process.env.GITHUB_REF === 'refs/heads/main', 'Publication runs only in the private main workflow');
   requireValue(process.env.PUBLISH_TOKEN, 'Scoped PUBLISH_TOKEN required');
   const publisher = new PublicPublisher('yxsci66/yxsci66.github.io', process.env.PUBLISH_TOKEN);
   const hooks = {

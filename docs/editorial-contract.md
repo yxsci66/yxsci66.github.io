@@ -5,7 +5,7 @@ Approved 2026-10-23. Keep the existing Astro site, URLs and design. No rented se
 ## Repositories and ownership
 
 - Public code: `yxsci66/yxsci66.github.io`, main. Generated public output: `site-release` branch. Existing five articles stay public until explicitly changed.
-- Private content: `yxsci66/harlen-blog-content`, main. `posts/<id>.md`, `media/`, `manage/<id>.json`, `access/<id>.json`, immutable release snapshots and ledger. New authoring posts default to `visibility: private`.
+- Private content: `yxsci66/harlan-blog-content`, main. `posts/<id>.md`, `media/`, `manage/<id>.json`, `access/<id>.json`, immutable release snapshots and ledger. New authoring posts default to `visibility: private`.
 - Root owns package.json, lockfile, this contract, integration docs, all Git/remote operations. T2 owns scripts/cms/**, tests/cms*.test.ts, src/lib/protected-crypto.ts, both publishing workflows and all private repository implementation. T3 owns other src/**, public/** and tests/e2e/editorial*.spec.ts plus tests/visibility*.test.ts. No agent stages/commits/pushes or spawns agents. Build outputs must not be written concurrently.
 
 ## Article model and published inputs

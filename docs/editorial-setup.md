@@ -1,10 +1,10 @@
 # 后台首次连接
 
-文章原稿位于私有仓库 `yxsci66/harlen-blog-content`。公开仓库 `yxsci66/yxsci66.github.io` 只负责网站代码和可公开的发布产物。两套应用各自只授权需要的仓库，不选择所有仓库。
+文章原稿位于私有仓库 `yxsci66/harlan-blog-content`。公开仓库 `yxsci66/yxsci66.github.io` 只负责网站代码和可公开的发布产物。两套应用各自只授权需要的仓库，不选择所有仓库。
 
 ## 1. 连接写作后台
 
-打开 <https://app.pagescms.org/>，使用 `yxsci66` 的 GitHub 账号登录，按提示安装 Pages CMS GitHub App，只选择 `harlen-blog-content`。打开该仓库的 `main` 分支。
+打开 <https://app.pagescms.org/>，使用 `yxsci66` 的 GitHub 账号登录，按提示安装 Pages CMS GitHub App，只选择 `harlan-blog-content`。打开该仓库的 `main` 分支。
 
 后台应该出现「写作与草稿」「发布与版本」「访问口令」。不要邀请其他协作者。原稿和口令以 GitHub 私有文件为准；Pages CMS 会读取并缓存这些文件，因此它是受信任的内容处理服务。
 
@@ -27,7 +27,7 @@
 将令牌直接保存到私有仓库 Settings → Secrets and variables → Actions，Secret 名称为 `PUBLISH_TOKEN`。也可以在自己的终端运行下面命令，再按提示输入：
 
 ```powershell
-gh secret set PUBLISH_TOKEN --repo yxsci66/harlen-blog-content
+gh secret set PUBLISH_TOKEN --repo yxsci66/harlan-blog-content
 ```
 
 不要把令牌发到聊天、写进 Markdown 或提交到 Git。不要用已有的宽权限日常 GitHub 登录令牌代替。
