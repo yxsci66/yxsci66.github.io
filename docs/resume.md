@@ -4,6 +4,6 @@
 
 `/resume/owner/` 接受专用导出口令。解锁后，浏览器在本机生成包含本人姓名和手机号的 PDF。口令为 32 字节随机值的无填充 Base64URL 表示，设置为私有仓库 Actions Secret `RESUME_EXPORT_KEY`。该值应放在本人密码管理器。更新 Secret 后执行一次写作后台的重建动作。已下载或历史公开产物中的加密数据仍可能由旧口令解锁。
 
-简历 DSL 用 Markdown 标题和列表。邮件地址放在 H1 后的单独一行，下一段写简介。H2 分板块；H3 写公司及任职时间，使用「 · 」分隔；H4 写项目。正文可用普通段落、无序列表、加粗、斜体与 HTTPS 链接。首部用 `resumeVersion: 1`、`publish: true` 、`ownerName` 和带引号的 `ownerPhone`。分支及构建产物只从批准发布的文档生成。
+简历 DSL 用 Markdown 标题和列表。邮件地址放在 H1 后的单独一行，下一段写简介。H2 分板块；H3 写公司及任职时间，使用「 · 」分隔；H4 写项目。正文可用普通段落、无序列表、加粗、斜体与 HTTPS 链接。首部用 `resumeVersion: 1`、`publish: true`、`publicName` 和带引号的 `ownerPhone`。在 H1 写真实姓名，公开页面使用 `publicName`，PDF 解锁后使用 H1 的姓名及 `ownerPhone`。分支及构建产物只从批准发布的文档生成。
 
 PDF 中文字体来自 [Noto Sans SC](https://github.com/google/fonts/tree/2894aab31764f10f29c421bdfd2340d3b382d384/ofl/notosanssc)。Regular 和 Bold 从上述版本的变量 TrueType 字体实例化至 400、700，随字体一同分发 SIL OFL 许可。 构建时按公开简历需要的字形生成子集，加入固定的数字与联系方式标点。浏览器嵌入该子集，避免运行时重复裁剪字体。

@@ -93,16 +93,24 @@ export function parseResumeSource(raw: string): ResumeSource {
   if (!match) fail('frontmatter required');
   const yaml = parseDocument(match[1], { schema: 'core', uniqueKeys: true, strict: true });
   if (yaml.errors.length || yaml.warnings.length || /(?:^|\s)[&*!]/m.test(match[1])) fail('unsafe frontmatter');
-  const meta = record(yaml.toJS({ maxAliasCount: 0 })); keys(meta, Object.hasOwn(meta, 'ownerName') ? 'resumeVersion,publish,ownerPhone,ownerName' : 'resumeVersion,publish,ownerPhone');
+  const meta = record(yaml.toJS({ maxAliasCount: 0 }));
+  const identityField = Object.hasOwn(meta, 'publicName') ? 'publicName' : Object.hasOwn(meta, 'ownerName') ? 'ownerName' : null;
+  keys(meta, identityField ? `resumeVersion,publish,ownerPhone,${identityField}` : 'resumeVersion,publish,ownerPhone');
   if (meta.resumeVersion !== 1 || typeof meta.publish !== 'boolean' || typeof meta.ownerPhone !== 'string' || !/^\+?[\d ()-]{7,25}$/.test(meta.ownerPhone)) fail('invalid frontmatter');
-  if (Object.hasOwn(meta, 'ownerName') && (typeof meta.ownerName !== 'string' || !/^[\p{L} ·-]{1,60}$/u.test(meta.ownerName) || meta.ownerName.trim() !== meta.ownerName)) fail('invalid owner name');
   if (!meta.publish) return { publish: false };
+  if (!identityField) fail('explicit public or owner name required');
+  const mappedName = meta[identityField];
+  const namePattern = /^[\p{L} ·-]{1,60}$/u;
+  if (typeof mappedName !== 'string' || !namePattern.test(mappedName) || mappedName.trim() !== mappedName) fail('invalid name mapping');
   const body = match[2];
   if (/[<>]/.test(body) || phone.test(body) || /tel\s*:/i.test(body)) fail('private or HTML content in public body');
   const tokens = Lexer.lex(body).filter((token) => token.type !== 'space');
   const heading = tokens.shift();
   if (heading?.type !== 'heading' || heading.depth !== 1 || !/^[^·]+ · [^·]+$/.test(heading.text)) fail('expected H1 name · role');
-  const [name, role] = (heading.text as string).split(' · ').map((part: string) => part.trim());
+  const [headingName, role] = (heading.text as string).split(' · ').map((part: string) => part.trim());
+  const name = identityField === 'publicName' ? mappedName : headingName;
+  const ownerName = identityField === 'publicName' ? headingName : mappedName;
+  if (!namePattern.test(ownerName) || ownerName.normalize('NFKC') === name.normalize('NFKC')) fail('private and public names must differ');
   const contact = tokens.shift();
   if (contact?.type !== 'paragraph' || !contact.tokens || contact.tokens.length !== 1 || contact.tokens[0].type !== 'link') fail('one email contact required');
   const link = contact.tokens[0];
@@ -131,7 +139,8 @@ export function parseResumeSource(raw: string): ResumeSource {
     } else fail('unsupported block Markdown');
   }
   validateResumeDocument(document);
-  const ownerName = typeof meta.ownerName === 'string' ? meta.ownerName : document.name;
-  if (ownerName !== document.name && body.normalize('NFKC').includes(ownerName.normalize('NFKC'))) fail('private name in public body');
+  const normalizedOwnerName = ownerName.normalize('NFKC');
+  const publicBody = body.slice(body.indexOf(heading.raw) + heading.raw.length);
+  if (publicBody.normalize('NFKC').includes(normalizedOwnerName) || JSON.stringify(document).normalize('NFKC').includes(normalizedOwnerName)) fail('private name in public body');
   return { publish: true, ownerPhone: meta.ownerPhone, ownerName, document };
 }

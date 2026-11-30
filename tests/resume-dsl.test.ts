@@ -88,3 +88,15 @@ test('prepared input validation rejects unknown fields and private material', ()
     assert.throws(() => readPreparedResume({ HARLEN_CONTENT_ROOT: directory }));
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
+
+test('private H1 name maps to the public alias without leaking private fields', () => {
+  const mapped = source.replace('ownerName: 示例私名', 'publicName: Harlan').replace('# 示例候选人', '# 示例私名');
+  const result = parseResumeSource(mapped);
+  assert.ok(result.publish);
+  assert.equal(result.ownerName, '示例私名');
+  assert.equal(result.document.name, 'Harlan');
+  assert.ok(!JSON.stringify(result.document).includes(result.ownerName));
+  assert.throws(() => parseResumeSource(mapped.replace('publicName: Harlan\n', '')), /explicit public or owner name required/);
+  assert.throws(() => parseResumeSource(mapped.replace('publicName: Harlan', 'publicName: 示例私名')), /private and public names must differ/);
+  assert.throws(() => parseResumeSource(mapped.replace('开发可靠的', '示例私名开发可靠的')), /private name in public body/);
+});
