@@ -19,6 +19,9 @@ export async function writeJson(file: string, value: unknown): Promise<void> {
 export async function readLedger(root: string): Promise<Ledger> {
   const state = JSON.parse(await readFile(path.join(root, 'ledger', 'state.json'), 'utf8')) as Ledger;
   requireValue(state.version === 1 && state.articles && state.requests && state.access, 'Invalid publication ledger');
+  for (const revision of [state.resumeRevision, state.pending?.candidate.resumeRevision]) {
+    requireValue(revision == null || (typeof revision === 'string' && /^[0-9a-f]{40}$/.test(revision)), 'Invalid resume ledger revision');
+  }
   for (const [id, record] of Object.entries(state.articles)) {
     requireValue(UUID.test(id) && Number.isSafeInteger(record.sequence) && record.sequence >= 0 && Array.isArray(record.history), 'Invalid ledger article');
     requireValue(['public','unlisted','password','private'].includes(record.visibility), 'Invalid ledger visibility');
@@ -102,7 +105,7 @@ export async function persistCheckpoint(root: string, state: Ledger): Promise<vo
     const remote = git(root, ['rev-parse','FETCH_HEAD']);
     const base = git(root, ['merge-base','HEAD',remote]);
     const concurrent = git(root, ['diff','--name-only',base,remote]).split('\n').filter(Boolean);
-    requireValue(concurrent.every((file) => /^(?:posts|media)\//.test(file) || file === '.pages.yml'), 'Concurrent edits outside CMS source require manual reconciliation');
+    requireValue(concurrent.every((file) => /^(?:posts|media)\//.test(file) || file === '.pages.yml' || file === 'resume/resume.md'), 'Concurrent edits outside CMS source require manual reconciliation');
     if (git(root, ['rev-parse','HEAD']) !== remote) {
       try { git(root, ['-c','user.name=Harlen editorial','-c','user.email=editorial@users.noreply.github.com','rebase',remote]); }
       catch (error) { try { git(root, ['rebase','--abort']); } catch { /* No rebase may have started. */ } throw error; }

@@ -1,0 +1,153 @@
+---
+import Base from '../../layouts/Base.astro';
+import ResumeDocument from '../../components/ResumeDocument.astro';
+import { readPreparedResume } from '../../lib/resume-source';
+import type { PreparedResume } from '../../lib/resume-dsl';
+export function getStaticPaths() {
+  const resume = readPreparedResume();
+  return resume ? [{ params: { owner: 'owner' }, props: { resume } }] : [];
+}
+interface Props { resume: PreparedResume }
+const { resume } = Astro.props;
+const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
+---
+<Base title="简历导出" description="本人简历导出" noindex>
+  <div class="resume-page" data-pagefind-ignore>
+    <section class="owner-access" aria-label="本人导出">
+      <h1>本人导出</h1>
+      <p>输入导出密钥以解锁电话和 PDF 导出。</p>
+      <form id="resume-unlock" autocomplete="off">
+        <label for="owner-key">导出密钥</label>
+        <div class="owner-input-row"><input id="owner-key" type="password" required disabled autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="43" /><button type="submit" disabled>解锁</button></div>
+      </form>
+      <noscript><p>解锁和导出需要启用 JavaScript。</p></noscript>
+      <p id="owner-status" role="status" aria-live="polite"></p>
+      <div id="owner-actions" class="resume-actions"></div>
+    </section>
+    <ResumeDocument document={resume.document} />
+  </div>
+  <script id="owner-public-data" type="application/json" is:inline set:html={publicData}></script>
+  <script>
+    import { decryptResumePhone, type ResumePhoneEnvelope } from '../../lib/resume-crypto';
+    import type { PreparedResume } from '../../lib/resume-dsl';
+
+    const prepared = JSON.parse(document.querySelector('#owner-public-data')!.textContent!) as PreparedResume;
+    const form = document.querySelector<HTMLFormElement>('#resume-unlock')!;
+    const input = document.querySelector<HTMLInputElement>('#owner-key')!;
+    const status = document.querySelector<HTMLParagraphElement>('#owner-status')!;
+    const actions = document.querySelector<HTMLDivElement>('#owner-actions')!;
+    const contact = document.querySelector<HTMLParagraphElement>('.resume-contact')!;
+    let ownerPhone: string | null = null;
+    let generation = 0;
+    let phoneNode: HTMLSpanElement | null = null;
+    const requests = new Set<AbortController>();
+    const objectUrls = new Set<string>();
+
+    function lock() {
+      generation++;
+      ownerPhone = null;
+      input.value = '';
+      phoneNode?.remove();
+      phoneNode = null;
+      actions.replaceChildren();
+      form.hidden = false;
+      form.querySelector<HTMLButtonElement>('button')!.disabled = false;
+      status.textContent = '';
+      for (const controller of requests) controller.abort();
+      requests.clear();
+      for (const url of objectUrls) URL.revokeObjectURL(url);
+      objectUrls.clear();
+    }
+
+    async function readAsset(path: string, limit: number, controller: AbortController): Promise<Uint8Array<ArrayBuffer>> {
+      const response = await fetch(path, { cache: 'no-store', credentials: 'omit', signal: controller.signal });
+      if (!response.ok || Number(response.headers.get('content-length')) > limit) throw new Error('Asset unavailable');
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.length > limit) throw new Error('Asset too large');
+      return bytes;
+    }
+
+    async function exportPdf(button: HTMLButtonElement) {
+      if (!ownerPhone) return;
+      const attempt = generation;
+      const controller = new AbortController();
+      requests.add(controller);
+      button.disabled = true;
+      status.textContent = '正在生成 PDF…';
+      try {
+        const [{ renderResumePdf }, regular, bold] = await Promise.all([
+          import('../../lib/resume-pdf'),
+          readAsset('/resume-assets/NotoSansSC-Regular.ttf', 32 * 1024 * 1024, controller),
+          readAsset('/resume-assets/NotoSansSC-Bold.ttf', 32 * 1024 * 1024, controller),
+        ]);
+        if (attempt !== generation || !ownerPhone) return;
+        const bytes = await renderResumePdf(prepared.document, ownerPhone, { regular, bold });
+        if (attempt !== generation || !ownerPhone) { bytes.fill(0); return; }
+        const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+        objectUrls.add(url);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${prepared.document.name}_${prepared.document.role.replace(/\s/g, '')}.pdf`;
+        link.click();
+        window.setTimeout(() => { URL.revokeObjectURL(url); objectUrls.delete(url); }, 1000);
+        status.textContent = 'PDF 已生成。';
+      } catch {
+        if (attempt === generation) status.textContent = '导出失败，请检查网络后重试。';
+      } finally {
+        requests.delete(controller);
+        if (attempt === generation) button.disabled = false;
+      }
+    }
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const attempt = ++generation;
+      const controller = new AbortController();
+      requests.add(controller);
+      form.querySelector<HTMLButtonElement>('button')!.disabled = true;
+      status.textContent = '正在解锁…';
+      try {
+        const bytes = await readAsset(`/resume-assets/owner.json?revision=${prepared.revision}`, 10000, controller);
+        const envelope = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as { version: number; revision: string; phone: ResumePhoneEnvelope };
+        if (Object.keys(envelope).sort().join(',') !== 'phone,revision,version' || envelope.version !== 1 || envelope.revision !== prepared.revision) throw new Error('Revision mismatch');
+        const phone = await decryptResumePhone(envelope.phone, input.value, prepared.revision);
+        if (attempt !== generation) return;
+        ownerPhone = phone;
+        phoneNode = document.createElement('span');
+        phoneNode.textContent = ` · ${phone}`;
+        contact.append(phoneNode);
+        form.hidden = true;
+        const download = document.createElement('button');
+        download.type = 'button';
+        download.textContent = '下载 PDF';
+        download.addEventListener('click', () => { void exportPdf(download); });
+        const relock = document.createElement('button');
+        relock.type = 'button';
+        relock.textContent = '重新锁定';
+        relock.addEventListener('click', () => { lock(); input.focus(); });
+        actions.replaceChildren(download, relock);
+        status.textContent = '已解锁。';
+        download.focus();
+      } catch {
+        if (attempt === generation) status.textContent = '无法解锁，请检查密钥和网络后重试。';
+      } finally {
+        input.value = '';
+        requests.delete(controller);
+        if (attempt === generation) form.querySelector<HTMLButtonElement>('button')!.disabled = false;
+      }
+    });
+    window.addEventListener('pagehide', lock);
+    input.disabled = false;
+    form.querySelector<HTMLButtonElement>('button')!.disabled = false;
+  </script>
+</Base>
+<style>
+  .owner-access{margin-bottom:24px;padding:24px;border:1px solid var(--line);border-radius:6px;background:#fffefa}
+  .owner-access h1{font-size:24px;margin-bottom:8px}.owner-access p{font-size:14px}
+  .owner-access form{margin-top:16px}.owner-access label{display:block;font-size:13px;margin-bottom:6px}
+  .owner-input-row{display:flex;gap:10px}.owner-input-row input{min-width:0;width:min(440px,100%);padding:8px 10px;border:1px solid var(--line);border-radius:3px;background:white}
+  .owner-access :global(button){padding:8px 16px;border:1px solid #426b59;border-radius:3px;background:#426b59;color:#fffefa;white-space:nowrap}
+  .owner-access :global(button:disabled){opacity:.55;cursor:wait}.owner-access #owner-status{min-height:24px;margin-top:12px}
+  .owner-access .resume-actions{display:flex;gap:10px}.owner-access .resume-actions:empty{display:none}
+  @media(max-width:600px){.owner-access{padding:18px}.owner-input-row{flex-wrap:wrap}.owner-input-row input{width:100%}}
+</style>

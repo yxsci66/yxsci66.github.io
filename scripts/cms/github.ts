@@ -75,5 +75,6 @@ export class PublicPublisher {
 
 export function buildSite(codeRoot: string, contentRoot: string): void {
   const executable = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
-  execFileSync(executable, ['build'], { cwd: codeRoot, env: { ...process.env, HARLEN_CONTENT_ROOT: contentRoot, HARLEN_PRODUCTION: '1', ASTRO_TELEMETRY_DISABLED: '1' }, stdio: 'inherit', shell: process.platform === 'win32' });
+  const { RESUME_EXPORT_KEY: _resumeKey, PUBLISH_TOKEN: _publishToken, ...buildEnvironment } = process.env;
+  execFileSync(executable, ['build'], { cwd: codeRoot, env: { ...buildEnvironment, HARLEN_CONTENT_ROOT: contentRoot, HARLEN_PRODUCTION: '1', ASTRO_TELEMETRY_DISABLED: '1' }, stdio: 'inherit', shell: process.platform === 'win32' });
 }

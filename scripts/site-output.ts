@@ -1,5 +1,9 @@
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, relative, resolve, sep } from 'node:path';
+import { readPreparedResume } from '../src/lib/resume-source.ts';
+
+const resumeAssets = ['owner.json', 'NotoSansSC-Regular.ttf', 'NotoSansSC-Bold.ttf', 'OFL.txt'];
+
 
 function inside(root: string, path: string): boolean { return path.startsWith(`${root}${sep}`); }
 function rejectLinks(root: string, file: string): void {
@@ -41,6 +45,7 @@ export function copyPreparedAssets(prepared: string, directory: string): void {
   const root = resolve(directory);
   if (!existsSync(source) || !lstatSync(source).isDirectory()) throw new Error('Prepared public assets are missing');
   rejectLinks(resolve(prepared), source);
+  const resume = readPreparedResume({ HARLEN_CONTENT_ROOT: prepared });
   const pending: { source: string; destination: string }[] = [];
   const seen = new Set<string>();
   function visit(folder: string) {
@@ -50,7 +55,8 @@ export function copyPreparedAssets(prepared: string, directory: string): void {
       if (entry.isDirectory()) { visit(path); continue; }
       if (!entry.isFile()) throw new Error('Prepared assets must be regular files');
       const name = relative(source, path).split(sep).join('/');
-      const allowed = /^media\/(?:[\w-]+\/)*[\w.-]+\.(?:jpe?g|png|webp|gif|pdf|txt|zip)$/i.test(name) || /^locked-assets\/[0-9a-f-]{36}\.json$/i.test(name);
+      const resumeAsset = resume && resumeAssets.some(asset => name === `resume-assets/${asset}`);
+      const allowed = resumeAsset || /^media\/(?:[\w-]+\/)*[\w.-]+\.(?:jpe?g|png|webp|gif|pdf|txt|zip)$/i.test(name) || /^locked-assets\/[0-9a-f-]{36}\.json$/i.test(name);
       const destination = resolve(root, name);
       if (!allowed || !inside(root, destination) || seen.has(destination.toLowerCase())) throw new Error('Unexpected prepared asset path');
       seen.add(destination.toLowerCase());
@@ -60,6 +66,9 @@ export function copyPreparedAssets(prepared: string, directory: string): void {
     }
   }
   visit(source);
+  if (resume && !resumeAssets.every(asset => seen.has(resolve(root, 'resume-assets', asset).toLowerCase()))) {
+    throw new Error('Incomplete prepared resume assets');
+  }
   for (const file of pending) {
     mkdirSync(dirname(file.destination), { recursive: true });
     copyFileSync(file.source, file.destination);

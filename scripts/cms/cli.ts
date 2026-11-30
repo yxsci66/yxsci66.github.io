@@ -10,12 +10,14 @@ import type { Candidate, SavedSource } from './transaction.ts';
 import { PublicPublisher, buildSite } from './github.ts';
 import { publicationAuditPolicy, sealOutput } from './audit.ts';
 import { parseControl } from './control.ts';
+import { prepareResume, readResumeBlob, readResumePush, resumeBlob } from './resume.ts';
 
 const codeRoot = fileURLToPath(new URL('../../', import.meta.url));
 const privateRoot = path.resolve(process.env.HARLEN_PRIVATE_ROOT ?? process.argv[3] ?? '');
 const command = process.argv[2];
+const resumeKey = process.env.RESUME_EXPORT_KEY;
 requireValue(process.env.HARLEN_PRIVATE_ROOT || process.argv[3], 'HARLEN_PRIVATE_ROOT is required');
-if (command === 'sync' || command === 'request') refreshCheckout(privateRoot);
+if (command === 'sync' || command === 'request' || command === 'resume-push') refreshCheckout(privateRoot);
 const state = await readLedger(privateRoot);
 async function inputsFor(candidate: Candidate): Promise<PublishedInput[]> {
   const result: PublishedInput[] = [];
@@ -24,12 +26,14 @@ async function inputsFor(candidate: Candidate): Promise<PublishedInput[]> {
 }
 if (command === 'prepare') {
   requireValue(process.argv[4], 'New output directory required');
-  await preparePublished(await inputsFor(state), path.resolve(process.argv[4]));
+  const prepared = path.resolve(process.argv[4]);
+  await preparePublished(await inputsFor(state), prepared);
+  await prepareResume(privateRoot, prepared, state.resumeRevision, resumeKey);
   console.log('Published snapshots prepared; no deployment performed.');
 } else if (command === 'sync') {
   await persistCheckpoint(privateRoot, state);
   console.log('Saved drafts indexed; live snapshots unchanged.');
-} else if (command === 'request') {
+} else if (command === 'request' || command === 'resume-push') {
   requireValue(process.env.GITHUB_ACTIONS === 'true' && process.env.GITHUB_REPOSITORY === 'yxsci66/harlen-blog-content' && process.env.GITHUB_REF === 'refs/heads/main', 'Publication runs only in the private main workflow');
   requireValue(process.env.PUBLISH_TOKEN, 'Scoped PUBLISH_TOKEN required');
   const publisher = new PublicPublisher('yxsci66/yxsci66.github.io', process.env.PUBLISH_TOKEN);
@@ -40,35 +44,58 @@ if (command === 'prepare') {
       const prepared = path.join(scratch, 'content');
       const inputs = await inputsFor(candidate);
       await preparePublished(inputs, prepared);
+      const resumeForbidden = await prepareResume(privateRoot, prepared, candidate.resumeRevision, resumeKey);
       buildSite(codeRoot, prepared);
       const policy = publicationAuditPolicy(inputs, candidate.access, await listPrivateMediaHashes(privateRoot));
-      await sealOutput(path.join(codeRoot, 'dist'), policy.forbidden, policy.forbiddenHashes);
+      await sealOutput(path.join(codeRoot, 'dist'), [...policy.forbidden, ...resumeForbidden], policy.forbiddenHashes);
       return publisher.createRelease(path.join(codeRoot, 'dist'));
     },
     deploy: (sha: string) => publisher.deploy(sha),
   };
   await reconcilePending(state, hooks);
-  // A pending operation may have been deployed successfully even if this rerun's request has expired.
-  const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH!, 'utf8'));
-  const payload = JSON.parse(event.inputs?.payload ?? 'null');
-  const request = parseControl(payload);
-  git(privateRoot, ['diff','--exit-code','HEAD','--','posts','media']);
-  const source = request.articleId ? (await scanSources(privateRoot)).find((item) => item.id === request.articleId) : undefined;
-  let saved: SavedSource | undefined;
-  if (source) {
-    const metadata = parseArticle(source.raw, false).metadata;
-    saved = { sourceRevision: source.sourceRevision, visibility: metadata.visibility as SavedSource['visibility'] };
-    if (request.operation === 'publish') {
-      const firstSnapshot = state.articles[source.id]?.history[0];
-      const established = firstSnapshot ? await loadSnapshot(privateRoot, source.id, firstSnapshot) : undefined;
-      const snapshot = await createSnapshot(source.raw, privateRoot, established);
-      await storeSnapshot(privateRoot, snapshot);
-      saved.snapshot = snapshot.hash;
+  if (command === 'resume-push') {
+    const { before, after } = await readResumePush(process.env.GITHUB_EVENT_PATH!);
+    const revision = resumeBlob(privateRoot, after);
+    if (revision === resumeBlob(privateRoot, before)) {
+      console.log('Push did not change the resume source.');
+    } else if (revision !== resumeBlob(privateRoot, git(privateRoot, ['rev-parse', 'HEAD']))) {
+      console.log('A newer resume source superseded this push.');
+    } else {
+      requireValue(revision, 'Set publish: false to withdraw the resume before removing its source');
+      const candidateRevision = readResumeBlob(privateRoot, revision).publish ? revision : null;
+      if (candidateRevision !== (state.resumeRevision ?? null)) {
+        const run = process.env.GITHUB_RUN_ID;
+        const attempt = process.env.GITHUB_RUN_ATTEMPT;
+        requireValue(run && /^\d+$/.test(run) && attempt && /^\d+$/.test(attempt), 'Invalid resume workflow run identity');
+        await runTransaction(state, { requestId: `resume-${run}-${attempt}`, operation: 'resume', resumeRevision: candidateRevision }, undefined, hooks);
+        console.log('Exact resume deployment confirmed.');
+      } else {
+        console.log('Resume is already up to date.');
+      }
     }
-    if (request.operation === 'restore') await loadSnapshot(privateRoot, source.id, request.restoreSnapshot!);
+  } else {
+    // A pending operation may have been deployed successfully even if this rerun's request has expired.
+    const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH!, 'utf8'));
+    const payload = JSON.parse(event.inputs?.payload ?? 'null');
+    const request = parseControl(payload);
+    git(privateRoot, ['diff','--exit-code','HEAD','--','posts','media']);
+    const source = request.articleId ? (await scanSources(privateRoot)).find((item) => item.id === request.articleId) : undefined;
+    let saved: SavedSource | undefined;
+    if (source) {
+      const metadata = parseArticle(source.raw, false).metadata;
+      saved = { sourceRevision: source.sourceRevision, visibility: metadata.visibility as SavedSource['visibility'] };
+      if (request.operation === 'publish') {
+        const firstSnapshot = state.articles[source.id]?.history[0];
+        const established = firstSnapshot ? await loadSnapshot(privateRoot, source.id, firstSnapshot) : undefined;
+        const snapshot = await createSnapshot(source.raw, privateRoot, established);
+        await storeSnapshot(privateRoot, snapshot);
+        saved.snapshot = snapshot.hash;
+      }
+      if (request.operation === 'restore') await loadSnapshot(privateRoot, source.id, request.restoreSnapshot!);
+    }
+    await runTransaction(state, request, saved, hooks);
+    console.log('Exact public deployment confirmed and private online state reconciled.');
   }
-  await runTransaction(state, request, saved, hooks);
-  console.log('Exact public deployment confirmed and private online state reconciled.');
 } else if (command === 'sync-local') {
   await syncIndexes(privateRoot, state, false);
   await mkdir(path.join(privateRoot, 'ledger'), { recursive: true });

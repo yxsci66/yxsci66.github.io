@@ -3,10 +3,10 @@ import { requireValue, UUID } from './content.ts';
 import type { Visibility } from './content.ts';
 
 export interface LiveArticle { sequence: number; snapshot: string | null; visibility: Visibility; history: string[] }
-export interface Candidate { articles: Record<string, LiveArticle>; access: Record<string, string> }
+export interface Candidate { articles: Record<string, LiveArticle>; access: Record<string, string>; resumeRevision?: string | null }
 export interface Pending { requestId: string; candidate: Candidate; createdAt: string; releaseSha?: string }
 export interface Ledger extends Candidate { version: 1; requests: Record<string, 'pending' | 'completed' | 'failed'>; pending?: Pending; onlineReleaseSha?: string }
-export interface Operation { requestId: string; operation: 'publish' | 'withdraw' | 'rotate-password' | 'restore' | 'rebuild'; articleId?: string; expectedSequence?: number; expectedSource?: string; restoreSnapshot?: string }
+export interface Operation { requestId: string; operation: 'publish' | 'withdraw' | 'rotate-password' | 'restore' | 'rebuild' | 'resume'; resumeRevision?: string | null; articleId?: string; expectedSequence?: number; expectedSource?: string; restoreSnapshot?: string }
 export interface SavedSource { sourceRevision: string; snapshot?: string; visibility: Visibility }
 export interface TransactionHooks { persist(state: Ledger): Promise<void>; createRelease(candidate: Candidate): Promise<string>; deploy(sha: string): Promise<'success' | 'failure'> }
 export const emptyState = (): Ledger => ({ version: 1, articles: {}, access: {}, requests: {} });
@@ -16,6 +16,7 @@ async function complete(state: Ledger, hooks: TransactionHooks, success: boolean
   if (success) {
     state.articles = pending.candidate.articles;
     state.access = pending.candidate.access;
+    if (pending.candidate.resumeRevision !== undefined) state.resumeRevision = pending.candidate.resumeRevision;
     state.onlineReleaseSha = pending.releaseSha;
   }
   state.requests[pending.requestId] = success ? 'completed' : 'failed';
@@ -34,8 +35,11 @@ export async function reconcilePending(state: Ledger, hooks: TransactionHooks): 
 export async function runTransaction(state: Ledger, request: Operation, source: SavedSource | undefined, hooks: TransactionHooks): Promise<void> {
   requireValue(!state.pending, 'Reconcile pending deployment first');
   requireValue(/^[a-zA-Z0-9_-]{1,120}$/.test(request.requestId) && !state.requests[request.requestId], 'Duplicate or invalid request');
-  const candidate: Candidate = structuredClone({ articles: state.articles, access: state.access });
-  if (request.operation !== 'rebuild') {
+  const candidate: Candidate = structuredClone<Candidate>({ articles: state.articles, access: state.access, ...(state.resumeRevision === undefined ? {} : { resumeRevision: state.resumeRevision }) });
+  if (request.operation === 'resume') {
+    requireValue(request.resumeRevision === null || (typeof request.resumeRevision === 'string' && /^[0-9a-f]{40}$/.test(request.resumeRevision)), 'Invalid resume revision');
+    candidate.resumeRevision = request.resumeRevision;
+  } else if (request.operation !== 'rebuild') {
     const id = request.articleId!;
     requireValue(UUID.test(id), 'Invalid article ID');
     const current = state.articles[id] ?? { sequence: 0, snapshot: null, visibility: 'private', history: [] };

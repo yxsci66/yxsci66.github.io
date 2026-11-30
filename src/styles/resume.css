@@ -1,0 +1,23 @@
+.resume-page { max-width:920px; margin:2rem auto 5rem; }
+.resume-actions { display:flex; justify-content:space-between; align-items:center; color:var(--muted); margin-bottom:1.4rem; font-size:.85rem; }
+.resume-actions button { border:1px solid var(--line); background:transparent; padding:.55rem 1rem; border-radius:3px; color:var(--ink); }
+.resume-actions button:hover { border-color:var(--accent); color:var(--accent); }
+.resume-actions button:disabled { opacity:.6; cursor:wait; }
+.resume-document { color:var(--resume-ink,#26332f); background:var(--resume-paper,#fffefa); padding:clamp(1.3rem,5vw,3.6rem); border:1px solid var(--resume-line,#d9dfd8); font-size:14px; line-height:1.65; overflow-wrap:anywhere; }
+.resume-eyebrow { color:var(--resume-accent,#426b59); font-size:10px; letter-spacing:.16em; margin:0 0 1rem; }
+.resume-heading h1 { font-family:var(--sans); font-size:32px; letter-spacing:.02em; }
+.resume-heading h1 span { display:block; font-size:17px; font-weight:500; letter-spacing:0; margin:.3rem 0; }
+.resume-contact { color:var(--resume-muted,#65716a); margin:.8rem 0 1.1rem; }
+.resume-document a { text-decoration:underline; text-underline-offset:3px; }
+.resume-intro { max-width:75ch; }
+.resume-section { margin-top:1.6rem; }
+.resume-section h2 { font-family:var(--sans); font-size:17px; color:var(--resume-accent,#426b59); border-bottom:1px solid var(--resume-line,#d9dfd8); padding-bottom:.4rem; margin-bottom:1rem; }
+.resume-company { display:flex; justify-content:space-between; align-items:baseline; gap:.5rem 1rem; flex-wrap:wrap; font-size:14px; margin:1.2rem 0 .5rem; }
+.resume-company time { font-size:12px; font-weight:400; color:var(--resume-muted,#65716a); white-space:nowrap; }
+.resume-section h4 { font-size:14px; margin:.75rem 0 .5rem; }
+.resume-section p { margin:.65rem 0; }
+.resume-section ul { margin:.5rem 0 1rem; padding-left:1.2rem; }
+.resume-section li { padding-left:.15rem; margin:.5rem 0; }
+.resume-section strong { font-weight:650; }
+@media(max-width:560px) { .resume-page { margin-top:1.3rem; } .resume-heading h1 { font-size:28px; } .resume-document { font-size:13px; } }
+@media print { .site-header,.site-footer,.resume-actions,.skip-link,#resume-download-status { display:none!important; } main { width:100%!important; } .resume-page { max-width:none; margin:0; } .resume-document { border:0; padding:0; } .resume-section h2,.resume-company,.resume-section h4 { break-after:avoid; } .resume-section li { break-inside:avoid; } }

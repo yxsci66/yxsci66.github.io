@@ -1,8 +1,13 @@
+import { randomBytes } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { resolve, sep } from 'node:path';
 import { encryptProtectedArticle } from '../src/lib/protected-crypto.ts';
+
+import { parseResumeSource } from '../src/lib/resume-dsl.ts';
+import { prepareResumeDocument } from './cms/resume.ts';
+import { sealOutput, verifyOutput } from './cms/audit.ts';
 
 const workspace = resolve('.');
 const cache = resolve('.cache');
@@ -44,9 +49,25 @@ try {
   const payload = await encryptProtectedArticle({ version: 1, id, title: 'Encrypted fixture', description: '', pubDate: '2026-10-23', tags: [], html: '<p>Fixture</p>', assets: [] }, 'editorial-fixture-password');
   writeFileSync(resolve(mixed, `public/locked-assets/${id}.json`), JSON.stringify(payload), 'utf8');
   writeFileSync(resolve(empty, 'protected.json'), '[]', 'utf8');
+  const resumeKey = randomBytes(32).toString('base64url');
+  const resume = parseResumeSource([
+    '---', 'resumeVersion: 1', 'publish: true', 'ownerPhone: "199-0000-0000"', '---',
+    '# 示例工程师 · Agent 全栈工程师', '', '[fixture@example.test](mailto:fixture@example.test)', '',
+    '面向业务的 Agent 应用开发。', '', '## 工作经历', '', '### 示例公司 · 2026.01 - 2026.11',
+    '', '#### 营销 Agent', '', '- **工具设计。** 保障数据一致性。',
+    '', '## 教育经历', '', '示例大学 · 本科',
+  ].join('\n'));
+  assert.ok(resume.publish);
+  const resumeForbidden = await prepareResumeDocument(mixed, resume, resumeKey);
   run(['build'], { HARLEN_PRODUCTION: '1', HARLEN_CONTENT_ROOT: mixed });
+  const output = resolve(workspace, 'dist');
+  await sealOutput(output, resumeForbidden);
+  await verifyOutput(output);
+  run(['exec', 'playwright', 'test', 'tests/e2e/resume.spec.ts'], { HARLEN_RESUME_TEST_KEY: resumeKey });
   run(['exec', 'playwright', 'test', 'tests/e2e/editorial.spec.ts'], { HARLEN_EDITORIAL_TEST_ID: id });
   run(['build'], { HARLEN_PRODUCTION: '1', HARLEN_CONTENT_ROOT: empty });
+  assert.ok(!readdirSync(output).includes('resume'));
+  assert.ok(!readdirSync(output).includes('resume-assets'));
   run(['exec', 'playwright', 'test', 'tests/e2e/editorial-empty.spec.ts'], { HARLEN_EDITORIAL_EMPTY: '1' });
   console.log('Prepared publication isolation and protected mobile reading verified.');
 } finally {
