@@ -1,10 +1,10 @@
 {
-  "version": 1,
-  "revision": "b16a7e4a59eeef2001a86d5f5a0f8efce7089f668d18ae8250eb8a2defdd7c1e",
-  "phone": {
-    "version": 1,
+  "version": 2,
+  "revision": "16becbf7418c5fd1a73f9dfe59874bfcf316a4ab571b70ad99f767bdd43677df",
+  "owner": {
+    "version": 2,
     "algorithm": "AES-GCM",
-    "iv": "bwtV-Cy119F16dkU",
-    "ciphertext": "1EGuEUVpHWe4TfSWJj-um09hSK1Jwlg7TZ6cdmU"
+    "iv": "Z7HtxjZ_SOuMg7Yc",
+    "ciphertext": "TfkTwHBxHB8eRZJH66LKosQ6h69QWjcVpDYxY8HgRIzEjshfs5Cv_BIIqZg-EkzVwm38u2seL_s0"
   }
 }
