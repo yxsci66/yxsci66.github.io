@@ -95,6 +95,7 @@ test('private H1 name maps to the public alias without leaking private fields', 
   assert.ok(result.publish);
   assert.equal(result.ownerName, '示例私名');
   assert.equal(result.document.name, 'Harlan');
+  assert.deepEqual(parseResumeSource(mapped.replace(/\n/g, '\r\n')), result);
   assert.ok(!JSON.stringify(result.document).includes(result.ownerName));
   assert.throws(() => parseResumeSource(mapped.replace('publicName: Harlan\n', '')), /explicit public or owner name required/);
   assert.throws(() => parseResumeSource(mapped.replace('publicName: Harlan', 'publicName: 示例私名')), /private and public names must differ/);

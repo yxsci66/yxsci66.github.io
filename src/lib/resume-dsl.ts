@@ -102,7 +102,7 @@ export function parseResumeSource(raw: string): ResumeSource {
   const mappedName = meta[identityField];
   const namePattern = /^[\p{L} ·-]{1,60}$/u;
   if (typeof mappedName !== 'string' || !namePattern.test(mappedName) || mappedName.trim() !== mappedName) fail('invalid name mapping');
-  const body = match[2];
+  const body = match[2].replace(/\r\n?/g, '\n');
   if (/[<>]/.test(body) || phone.test(body) || /tel\s*:/i.test(body)) fail('private or HTML content in public body');
   const tokens = Lexer.lex(body).filter((token) => token.type !== 'space');
   const heading = tokens.shift();
