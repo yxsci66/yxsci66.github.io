@@ -12,6 +12,7 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
     await page.goto('/resume/');
     await expect(page.locator('.resume-heading h1')).toContainText('Example Engineer');
     expect(await page.content()).not.toContain('示例工程师');
+    await expect(page.locator('.resume-intro br + a')).toHaveAttribute('href', 'https://example.test/resume/');
     await expect(page.locator('.resume-heading h1')).toContainText('Agent 全栈工程师');
     await expect(page.getByRole('link', { name: 'fixture@example.test', exact: true })).toHaveAttribute('href', 'mailto:fixture@example.test');
     expect(await page.content()).not.toContain(phone);

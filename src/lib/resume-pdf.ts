@@ -30,6 +30,12 @@ export function layoutResumePdf(document: ResumeDocument, phone: string, fonts: 
     let x = start;
     ensure(leading);
     for (const inline of inlines) {
+      if (inline.type === 'break') {
+        top += leading;
+        ensure(leading);
+        x = start;
+        continue;
+      }
       const face: Face = options.bold || inline.type === 'strong' ? 'bold' : 'regular';
       const italic = inline.type === 'em';
       const href = inline.type === 'link' ? inline.href : undefined;

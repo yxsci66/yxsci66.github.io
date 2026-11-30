@@ -45,3 +45,18 @@ test('short Latin words move intact to the next line and long words still wrap',
   assert.equal(runs.map(run => run.text).join('').replace(/\s/g, '').includes(intro.replace(/\s/g, '')), true);
   for (const run of runs) assert.ok(run.x + metrics.widthOfTextAtSize(run.text, run.size) <= 595.28 - 36 + 0.01);
 });
+
+test('explicit Markdown line break moves the linked label to a new PDF line', () => {
+  const href = 'https://example.invalid/resume/';
+  const intro: ResumeDocument['intro'] = [
+    { type: 'text', text: '流式界面开发。' },
+    { type: 'break' },
+    { type: 'link', text: '个人博客 · 在线简历', href },
+  ];
+  const [page] = layoutResumePdf({ ...document, intro }, '', fonts);
+  const sentence = page.runs.find(run => run.text === '流式界面开发。');
+  const link = page.runs.find(run => run.href === href);
+  assert.ok(sentence && link);
+  assert.equal(link.x, sentence.x);
+  assert.ok(link.top > sentence.top);
+});

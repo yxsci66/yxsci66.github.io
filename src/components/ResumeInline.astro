@@ -3,4 +3,4 @@ import type { ResumeInline } from '../lib/resume-dsl';
 interface Props { tokens: ResumeInline[] }
 const { tokens } = Astro.props;
 ---
-{tokens.map((token) => token.type === 'strong' ? <strong>{token.text}</strong> : token.type === 'em' ? <em>{token.text}</em> : token.type === 'link' ? <a href={token.href} rel="noopener noreferrer">{token.text}</a> : token.text)}
+{tokens.map((token) => token.type === 'break' ? <br /> : token.type === 'strong' ? <strong>{token.text}</strong> : token.type === 'em' ? <em>{token.text}</em> : token.type === 'link' ? <a href={token.href} rel="noopener noreferrer">{token.text}</a> : token.text)}

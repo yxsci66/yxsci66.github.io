@@ -1,7 +1,7 @@
 import { parseDocument } from 'yaml';
 import { Lexer, type Token, type Tokens } from 'marked';
 
-export type ResumeInline = { type: 'text' | 'strong' | 'em'; text: string } | { type: 'link'; text: string; href: string };
+export type ResumeInline = { type: 'text' | 'strong' | 'em'; text: string } | { type: 'link'; text: string; href: string } | { type: 'break' };
 export type ResumeBlock = { type: 'paragraph'; content: ResumeInline[] } | { type: 'list'; items: ResumeInline[][] }
   | { type: 'company'; title: string; date: string } | { type: 'project'; title: string };
 export interface ResumeSection { title: string; blocks: ResumeBlock[] }
@@ -40,12 +40,13 @@ function validateInline(value: unknown): void {
   if (!Array.isArray(value) || !value.length) fail('missing inline content');
   for (const raw of value) {
     const token = record(raw);
+    if (token.type === 'break') { keys(token, 'type'); continue; }
     publicText(token.text);
     if (token.type === 'link') { keys(token, 'type,text,href'); publicText(token.href); safeHref(token.href); }
     else { keys(token, 'type,text'); if (!['text', 'strong', 'em'].includes(String(token.type))) fail('unsupported inline token'); }
   }
   // Formatting boundaries must never be usable to reconstruct a phone number.
-  publicText(value.map((token: ResumeInline) => token.text).join(''));
+  publicText(value.map((token: ResumeInline) => token.type === 'break' ? '' : token.text).join(''));
 }
 export function validateResumeDocument(value: unknown): asserts value is ResumeDocument {
   const doc = record(value); keys(doc, 'name,role,email,intro,sections');
@@ -71,6 +72,7 @@ export function validateResumeDocument(value: unknown): asserts value is ResumeD
 }
 function inline(tokens: Token[]): ResumeInline[] {
   return tokens.map((token) => {
+    if (token.type === 'br') return { type: 'break' };
     if (token.type === 'text' || token.type === 'escape') return { type: 'text', text: token.text };
     if (token.type === 'strong' || token.type === 'em') {
       const children = token.tokens;
