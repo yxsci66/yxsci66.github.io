@@ -1,11 +1,11 @@
-# Harlen's World implementation plan
+# Harlan's World implementation plan
 
 Approved in conversation on 2026-10-22; user explicitly requested implementation.
 
 ## Requirements
 
 - Personal homepage and full static blog, Chinese, warm paper/ink/terracotta design.
-- Brand Harlen's World; subtitle 重度文青，搬砖码农. GitHub-only contact.
+- Brand Harlan's World; subtitle 重度文青，搬砖码农. GitHub-only contact.
 - Astro + Markdown + Pagefind + RSS + sitemap + GitHub Actions → https://yxsci66.github.io/.
 - Home, blog list/article, archives, tags/categories, search, projects, about, 404. Responsive, keyboard accessible; article TOC/code copying/previous-next links.
 - Preserve four complete HTML articles and firstblog note, all dates/categories/tags/text/code; optimize local images and preserve legacy article links.

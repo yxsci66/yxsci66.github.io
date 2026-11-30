@@ -97,7 +97,7 @@ export async function persistCheckpoint(root: string, state: Ledger): Promise<vo
     await writeJson(path.join(root, 'ledger', 'state.json'), state);
     await syncIndexes(root, state);
     git(root, ['add', '--', 'ledger', 'manage', 'access', 'releases']);
-    if (git(root, ['diff', '--cached', '--name-only'])) git(root, ['-c','user.name=Harlen editorial','-c','user.email=editorial@users.noreply.github.com','commit','-m','chore: editorial checkpoint [skip ci]']);
+    if (git(root, ['diff', '--cached', '--name-only'])) git(root, ['-c','user.name=Harlan editorial','-c','user.email=editorial@users.noreply.github.com','commit','-m','chore: editorial checkpoint [skip ci]']);
   };
   await commit();
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -107,7 +107,7 @@ export async function persistCheckpoint(root: string, state: Ledger): Promise<vo
     const concurrent = git(root, ['diff','--name-only',base,remote]).split('\n').filter(Boolean);
     requireValue(concurrent.every((file) => /^(?:posts|media)\//.test(file) || file === '.pages.yml' || file === 'resume/resume.md'), 'Concurrent edits outside CMS source require manual reconciliation');
     if (git(root, ['rev-parse','HEAD']) !== remote) {
-      try { git(root, ['-c','user.name=Harlen editorial','-c','user.email=editorial@users.noreply.github.com','rebase',remote]); }
+      try { git(root, ['-c','user.name=Harlan editorial','-c','user.email=editorial@users.noreply.github.com','rebase',remote]); }
       catch (error) { try { git(root, ['rebase','--abort']); } catch { /* No rebase may have started. */ } throw error; }
       // CMS may save while build/deploy runs. Retain those commits and index the newest saved source.
       await commit();

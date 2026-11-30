@@ -10,6 +10,7 @@ const source = `---
 resumeVersion: 1
 publish: true
 ownerPhone: "19900000001"
+ownerName: 示例私名
 ---
 # 示例候选人 · 软件工程师
 
@@ -36,6 +37,8 @@ test('DSL normalizes ordered sections and formatting without copying private pho
   assert.equal(parsed.publish, true);
   if (!parsed.publish) return;
   assert.equal(parsed.ownerPhone, '19900000001');
+  assert.equal(parsed.ownerName, '示例私名');
+  assert.ok(!JSON.stringify(parsed.document).includes(parsed.ownerName));
   assert.equal(parsed.document.sections[0].blocks[0].type, 'company');
   assert.equal(parsed.document.sections[0].blocks[2].type, 'list');
   assert.equal(parsed.document.intro[1].type, 'strong');

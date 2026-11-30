@@ -1,6 +1,6 @@
 export const site = {
-  title: "Harlen's World",
-  author: 'Harlen',
+  title: "Harlan's World",
+  author: 'Harlan',
   description: '重度文青，搬砖码农',
   url: 'https://yxsci66.github.io',
   github: 'https://github.com/yxsci66',

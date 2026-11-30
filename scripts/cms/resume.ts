@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { requireValue } from './content.ts';
 import { git, writeJson } from './repository.ts';
 import { parseResumeSource, type ResumeSource } from '../../src/lib/resume-dsl.ts';
-import { encryptResumePhone } from '../../src/lib/resume-crypto.ts';
+import { encryptResumeOwner } from '../../src/lib/resume-crypto.ts';
 
 export const resumeSourcePath = 'resume/resume.md';
 const objectId = /^[0-9a-f]{40}$/;
@@ -42,13 +42,13 @@ export async function prepareResume(root: string, prepared: string, blob: string
 
 export async function prepareResumeDocument(prepared: string, source: Extract<ResumeSource, { publish: true }>, key: string): Promise<string[]> {
   const revision = randomBytes(32).toString('hex');
-  const phone = await encryptResumePhone(source.ownerPhone, key, revision);
+  const owner = await encryptResumeOwner({ name: source.ownerName, phone: source.ownerPhone }, key, revision);
   await writeJson(path.join(prepared, 'resume.json'), { revision, document: source.document });
   const assets = path.join(prepared, 'public', 'resume-assets');
   await mkdir(assets, { recursive: true });
-  // Include only glyphs from the public model and a fixed alphabet for contact/separator text.
+  // Include only glyphs from the public model, the owner name glyphs and a fixed alphabet for contact text.
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 @.+()-_|•·';
-  const characters = [...new Set([...JSON.stringify(source.document), ...alphabet])].sort().join('');
+  const characters = [...new Set([...JSON.stringify(source.document), ...source.ownerName, ...alphabet])].sort().join('');
   const upstream = new URL('../../vendor/resume-fonts/', import.meta.url);
   for (const name of ['NotoSansSC-Regular.ttf', 'NotoSansSC-Bold.ttf']) {
     const font = await readFile(new URL(name, upstream));
@@ -56,10 +56,11 @@ export async function prepareResumeDocument(prepared: string, source: Extract<Re
     await writeFile(path.join(assets, name), subset);
   }
   await copyFile(new URL('OFL.txt', upstream), path.join(assets, 'OFL.txt'));
-  await writeJson(path.join(assets, 'owner.json'), { version: 1, revision, phone });
+  await writeJson(path.join(assets, 'owner.json'), { version: 2, revision, owner });
   const digits = source.ownerPhone.replace(/\D/g, '');
   const local = digits.slice(-11);
   const forbidden = [key, source.ownerPhone, digits, local];
+  if (source.ownerName !== source.document.name) forbidden.push(source.ownerName);
   if (/^1\d{10}$/.test(local)) {
     forbidden.push(
       [local.slice(0, 3), local.slice(3, 7), local.slice(7)].join('-'),

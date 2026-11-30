@@ -103,7 +103,7 @@ export async function renderResumePdf(document: ResumeDocument, phone: string, b
   };
   pdf.setTitle(`${document.name} · ${document.role}`);
   pdf.setAuthor(document.name);
-  pdf.setCreator("Harlen's World");
+  pdf.setCreator("Harlan's World");
   const pages = layoutResumePdf(document, phone, fonts);
   for (const layout of pages) {
     const page = pdf.addPage([pageWidth, pageHeight]);

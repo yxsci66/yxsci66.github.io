@@ -18,7 +18,7 @@
 
 在 GitHub Settings → Developer settings → Personal access tokens → Fine-grained tokens 创建专用令牌：
 
-- 名称：`Harlen blog publisher`。
+- 名称：`Harlan blog publisher`。
 - Resource owner：`yxsci66`。
 - Repository access：只选择 `yxsci66.github.io`。
 - Repository permissions：`Contents: Read and write`、`Actions: Read and write`；其余保持默认。

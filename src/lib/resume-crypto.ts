@@ -1,14 +1,16 @@
-/** The only private field in the published resume is an authenticated phone envelope. */
-export interface ResumePhoneEnvelope {
-  version: 1;
+/** Protect the owner-only name and contact as an authenticated envelope. */
+export interface ResumeOwnerEnvelope {
+  version: 2;
   algorithm: 'AES-GCM';
   iv: string;
   ciphertext: string;
 }
 
+export interface ResumeOwner { name: string; phone: string }
+
 const encoder = new TextEncoder();
 const revisionPattern = /^[a-f0-9]{64}$/;
-const maxPhoneBytes = 512;
+const maxOwnerBytes = 1024;
 
 function check(value: unknown): asserts value {
   if (!value) throw new Error('Invalid resume owner credentials or envelope');
@@ -45,34 +47,40 @@ async function importKey(value: string, usage: KeyUsage): Promise<CryptoKey> {
 
 function additionalData(revision: string): Uint8Array<ArrayBuffer> {
   check(revisionPattern.test(revision));
-  return encoder.encode(`harlen-resume:owner:v1:${revision}`);
+  return encoder.encode(`harlen-resume:owner:v2:${revision}`);
 }
 
-export async function encryptResumePhone(phone: string, key: string, revision: string): Promise<ResumePhoneEnvelope> {
+function validateName(name: unknown): asserts name is string {
+  check(typeof name === 'string' && name.trim() === name && /^[\p{L} ·-]{1,60}$/u.test(name));
+}
+
+export async function encryptResumeOwner(owner: ResumeOwner, key: string, revision: string): Promise<ResumeOwnerEnvelope> {
   const aad = additionalData(revision);
-  const plaintext = encoder.encode(normalizePhone(phone));
+  validateName(owner.name);
+  const plaintext = encoder.encode(JSON.stringify({ name: owner.name, phone: normalizePhone(owner.phone) }));
   const cryptoKey = await importKey(key, 'encrypt');
   const iv = crypto.getRandomValues(new Uint8Array(12));
   try {
     const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aad, tagLength: 128 }, cryptoKey, plaintext);
-    return { version: 1, algorithm: 'AES-GCM', iv: encode(iv), ciphertext: encode(new Uint8Array(ciphertext)) };
+    return { version: 2, algorithm: 'AES-GCM', iv: encode(iv), ciphertext: encode(new Uint8Array(ciphertext)) };
   } finally {
     plaintext.fill(0);
   }
 }
 
-export async function decryptResumePhone(envelope: ResumePhoneEnvelope, key: string, revision: string): Promise<string> {
+export async function decryptResumeOwner(envelope: ResumeOwnerEnvelope, key: string, revision: string): Promise<ResumeOwner> {
   const aad = additionalData(revision);
-  check(envelope && envelope.version === 1 && envelope.algorithm === 'AES-GCM');
+  check(envelope && envelope.version === 2 && envelope.algorithm === 'AES-GCM');
   const iv = decode(envelope.iv, 12);
-  const ciphertext = decode(envelope.ciphertext, maxPhoneBytes + 16);
+  const ciphertext = decode(envelope.ciphertext, maxOwnerBytes + 16);
   check(iv.length === 12 && ciphertext.length >= 17);
   const cryptoKey = await importKey(key, 'decrypt');
   const plaintext = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: aad, tagLength: 128 }, cryptoKey, ciphertext));
   try {
-    const phone = new TextDecoder('utf-8', { fatal: true }).decode(plaintext);
-    check(normalizePhone(phone) === phone);
-    return phone;
+    const owner = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plaintext)) as ResumeOwner;
+    validateName(owner.name);
+    check(normalizePhone(owner.phone) === owner.phone);
+    return owner;
   } finally {
     plaintext.fill(0);
   }

@@ -1,6 +1,6 @@
-# Harlen's World
+# Harlan's World
 
-个人主页与中文博客，站点为 https://yxsci66.github.io，作者 Harlen，简介“重度文青，搬砖码农”。
+个人主页与中文博客，站点为 https://yxsci66.github.io，作者 Harlan，简介“重度文青，搬砖码农”。
 
 采用 Astro 静态生成、Markdown 文章集合、Pagefind 全文搜索、GitHub Actions 发布。视觉为米白底、深色文字、暖色点缀，兼顾技术与生活写作。站点不使用后台、评论、统计或自定义域名。
 

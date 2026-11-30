@@ -51,8 +51,8 @@ try {
   writeFileSync(resolve(empty, 'protected.json'), '[]', 'utf8');
   const resumeKey = randomBytes(32).toString('base64url');
   const resume = parseResumeSource([
-    '---', 'resumeVersion: 1', 'publish: true', 'ownerPhone: "199-0000-0000"', '---',
-    '# 示例工程师 · Agent 全栈工程师', '', '[fixture@example.test](mailto:fixture@example.test)', '',
+    '---', 'resumeVersion: 1', 'publish: true', 'ownerPhone: "199-0000-0000"', 'ownerName: 示例工程师', '---',
+    '# Example Engineer · Agent 全栈工程师', '', '[fixture@example.test](mailto:fixture@example.test)', '',
     '面向业务的 Agent 应用开发。', '', '## 工作经历', '', '### 示例公司 · 2026.01 - 2026.11',
     '', '#### 营销 Agent', '', '- **工具设计。** 保障数据一致性。',
     '', '## 教育经历', '', '示例大学 · 本科',

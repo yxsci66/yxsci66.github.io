@@ -28,7 +28,7 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
   </div>
   <script id="owner-public-data" type="application/json" is:inline set:html={publicData}></script>
   <script>
-    import { decryptResumePhone, type ResumePhoneEnvelope } from '../../lib/resume-crypto';
+    import { decryptResumeOwner, type ResumeOwnerEnvelope, type ResumeOwner } from '../../lib/resume-crypto';
     import type { PreparedResume } from '../../lib/resume-dsl';
 
     const prepared = JSON.parse(document.querySelector('#owner-public-data')!.textContent!) as PreparedResume;
@@ -37,7 +37,7 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
     const status = document.querySelector<HTMLParagraphElement>('#owner-status')!;
     const actions = document.querySelector<HTMLDivElement>('#owner-actions')!;
     const contact = document.querySelector<HTMLParagraphElement>('.resume-contact')!;
-    let ownerPhone: string | null = null;
+    let owner: ResumeOwner | null = null;
     let generation = 0;
     let phoneNode: HTMLSpanElement | null = null;
     const requests = new Set<AbortController>();
@@ -45,7 +45,7 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
 
     function lock() {
       generation++;
-      ownerPhone = null;
+      owner = null;
       input.value = '';
       phoneNode?.remove();
       phoneNode = null;
@@ -68,7 +68,7 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
     }
 
     async function exportPdf(button: HTMLButtonElement) {
-      if (!ownerPhone) return;
+      if (!owner) return;
       const attempt = generation;
       const controller = new AbortController();
       requests.add(controller);
@@ -80,14 +80,14 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
           readAsset('/resume-assets/NotoSansSC-Regular.ttf', 32 * 1024 * 1024, controller),
           readAsset('/resume-assets/NotoSansSC-Bold.ttf', 32 * 1024 * 1024, controller),
         ]);
-        if (attempt !== generation || !ownerPhone) return;
-        const bytes = await renderResumePdf(prepared.document, ownerPhone, { regular, bold });
-        if (attempt !== generation || !ownerPhone) { bytes.fill(0); return; }
+        if (attempt !== generation || !owner) return;
+        const bytes = await renderResumePdf({ ...prepared.document, name: owner.name }, owner.phone, { regular, bold });
+        if (attempt !== generation || !owner) { bytes.fill(0); return; }
         const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
         objectUrls.add(url);
         const link = document.createElement('a');
         link.href = url;
-        link.download = `${prepared.document.name}_${prepared.document.role.replace(/\s/g, '')}.pdf`;
+        link.download = `${owner.name}_${prepared.document.role.replace(/\s/g, '')}.pdf`;
         link.click();
         window.setTimeout(() => { URL.revokeObjectURL(url); objectUrls.delete(url); }, 1000);
         status.textContent = 'PDF 已生成。';
@@ -108,13 +108,13 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
       status.textContent = '正在解锁…';
       try {
         const bytes = await readAsset(`/resume-assets/owner.json?revision=${prepared.revision}`, 10000, controller);
-        const envelope = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as { version: number; revision: string; phone: ResumePhoneEnvelope };
-        if (Object.keys(envelope).sort().join(',') !== 'phone,revision,version' || envelope.version !== 1 || envelope.revision !== prepared.revision) throw new Error('Revision mismatch');
-        const phone = await decryptResumePhone(envelope.phone, input.value, prepared.revision);
+        const envelope = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as { version: number; revision: string; owner: ResumeOwnerEnvelope };
+        if (Object.keys(envelope).sort().join(',') !== 'owner,revision,version' || envelope.version !== 2 || envelope.revision !== prepared.revision) throw new Error('Revision mismatch');
+        const details = await decryptResumeOwner(envelope.owner, input.value, prepared.revision);
         if (attempt !== generation) return;
-        ownerPhone = phone;
+        owner = details;
         phoneNode = document.createElement('span');
-        phoneNode.textContent = ` · ${phone}`;
+        phoneNode.textContent = ` · ${details.phone}`;
         contact.append(phoneNode);
         form.hidden = true;
         const download = document.createElement('button');

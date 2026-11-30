@@ -38,7 +38,7 @@ export class PublicPublisher {
     }
     await cp(dist, root, { recursive: true, force: false, errorOnExist: false });
     git(root, ['add','--all']);
-    git(root, ['-c','user.name=Harlen editorial','-c','user.email=editorial@users.noreply.github.com','commit','--allow-empty','-m','chore: publish validated static release']);
+    git(root, ['-c','user.name=Harlan editorial','-c','user.email=editorial@users.noreply.github.com','commit','--allow-empty','-m','chore: publish validated static release']);
     const sha = git(root, ['rev-parse','HEAD']);
     this.localRelease = { root, sha };
     return sha;

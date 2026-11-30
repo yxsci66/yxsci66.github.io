@@ -10,7 +10,8 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
 
   test('public page has contact email, no private phone or export control, and mobile layout fits', async ({ page }) => {
     await page.goto('/resume/');
-    await expect(page.locator('.resume-heading h1')).toContainText('示例工程师');
+    await expect(page.locator('.resume-heading h1')).toContainText('Example Engineer');
+    expect(await page.content()).not.toContain('示例工程师');
     await expect(page.locator('.resume-heading h1')).toContainText('Agent 全栈工程师');
     await expect(page.getByRole('link', { name: 'fixture@example.test', exact: true })).toHaveAttribute('href', 'mailto:fixture@example.test');
     expect(await page.content()).not.toContain(phone);
@@ -67,6 +68,7 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
     const path = await download.path();
     expect(path).toBeTruthy();
     const pdf = await PDFDocument.load(await readFile(path!));
+    expect(pdf.getAuthor()).toBe('示例工程师');
     expect(pdf.getPageCount()).toBe(1);
     expect(pdf.getPages()[0].getWidth()).toBeCloseTo(595.28, 1);
     expect(pdf.getPages()[0].getHeight()).toBeCloseTo(841.89, 1);

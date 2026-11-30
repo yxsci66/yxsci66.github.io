@@ -1,4 +1,4 @@
-# Harlen's World
+# Harlan's World
 
 个人主页与中文博客：<https://yxsci66.github.io/>。Astro + GitHub Pages 提供前台，Pages CMS 管理私有稿件，GitHub Actions 构建发布，giscus 使用公开 Discussions 保存评论。无需租服务器。
 

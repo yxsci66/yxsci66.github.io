@@ -7,7 +7,7 @@ export type ResumeBlock = { type: 'paragraph'; content: ResumeInline[] } | { typ
 export interface ResumeSection { title: string; blocks: ResumeBlock[] }
 export interface ResumeDocument { name: string; role: string; email: string; intro: ResumeInline[]; sections: ResumeSection[] }
 export interface PreparedResume { revision: string; document: ResumeDocument }
-export type ResumeSource = { publish: false } | { publish: true; ownerPhone: string; document: ResumeDocument };
+export type ResumeSource = { publish: false } | { publish: true; ownerPhone: string; ownerName: string; document: ResumeDocument };
 
 const phone = /(?:\+?86[\s().\u2010-\u2015-]*)?1[3-9](?:[\s().\u2010-\u2015-]*\d){9}|(?:\d[ ()\u2010-\u2015-]*){11,}/;
 const emailPattern = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z]{2,}$/;
@@ -85,14 +85,15 @@ function inline(tokens: Token[]): ResumeInline[] {
   });
 }
 
-/** Parse the private DSL; ownerPhone is never copied into the public document. */
+/** Parse the private DSL; Owner-only fields are never copied into the public document. */
 export function parseResumeSource(raw: string): ResumeSource {
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/.exec(raw.replace(/^\uFEFF/, ''));
   if (!match) fail('frontmatter required');
   const yaml = parseDocument(match[1], { schema: 'core', uniqueKeys: true, strict: true });
   if (yaml.errors.length || yaml.warnings.length || /(?:^|\s)[&*!]/m.test(match[1])) fail('unsafe frontmatter');
-  const meta = record(yaml.toJS({ maxAliasCount: 0 })); keys(meta, 'resumeVersion,publish,ownerPhone');
+  const meta = record(yaml.toJS({ maxAliasCount: 0 })); keys(meta, Object.hasOwn(meta, 'ownerName') ? 'resumeVersion,publish,ownerPhone,ownerName' : 'resumeVersion,publish,ownerPhone');
   if (meta.resumeVersion !== 1 || typeof meta.publish !== 'boolean' || typeof meta.ownerPhone !== 'string' || !/^\+?[\d ()-]{7,25}$/.test(meta.ownerPhone)) fail('invalid frontmatter');
+  if (Object.hasOwn(meta, 'ownerName') && (typeof meta.ownerName !== 'string' || !/^[\p{L} ·-]{1,60}$/u.test(meta.ownerName) || meta.ownerName.trim() !== meta.ownerName)) fail('invalid owner name');
   if (!meta.publish) return { publish: false };
   const body = match[2];
   if (/[<>]/.test(body) || phone.test(body) || /tel\s*:/i.test(body)) fail('private or HTML content in public body');
@@ -128,5 +129,7 @@ export function parseResumeSource(raw: string): ResumeSource {
     } else fail('unsupported block Markdown');
   }
   validateResumeDocument(document);
-  return { publish: true, ownerPhone: meta.ownerPhone, document };
+  const ownerName = typeof meta.ownerName === 'string' ? meta.ownerName : document.name;
+  if (ownerName !== document.name && body.normalize('NFKC').includes(ownerName.normalize('NFKC'))) fail('private name in public body');
+  return { publish: true, ownerPhone: meta.ownerPhone, ownerName, document };
 }

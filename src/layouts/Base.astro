@@ -33,7 +33,7 @@ if (readPreparedResume()) nav.splice(3, 0, ['/resume/', '简历']);
   <body>
     <a class="skip-link" href="#main">跳到主要内容</a>
     <header class="site-header" data-pagefind-ignore>
-      <a class="wordmark" href="/">Harlen<span class="brand-dot">.</span><small>WORLD & WORDS</small></a>
+      <a class="wordmark" href="/">Harlan<span class="brand-dot">.</span><small>WORLD & WORDS</small></a>
       <button class="menu-toggle" type="button" aria-controls="main-nav" aria-expanded="false" aria-label="打开导航">菜单 <span aria-hidden="true">＋</span></button>
       <nav id="main-nav" aria-label="主导航">
         {nav.map(([url, label]) => <a href={url} aria-current={url === '/' ? (path === '/' ? 'page' : undefined) : (path.startsWith(url) ? 'page' : undefined)}>{label}</a>)}
@@ -42,9 +42,9 @@ if (readPreparedResume()) nav.splice(3, 0, ['/resume/', '简历']);
     </header>
     <main id="main" tabindex="-1" data-pagefind-ignore={article ? undefined : true}><slot /></main>
     <footer class="site-footer" data-pagefind-ignore>
-      <p><a href="/">Harlen's World</a><span>文字、代码，以及生活。</span></p>
+      <p><a href="/">Harlan's World</a><span>文字、代码，以及生活。</span></p>
       <nav aria-label="页脚导航"><a href="/archives/">归档</a><a href="/rss.xml">RSS</a><a href="/admin/">写作后台</a><a href={site.github} target="_blank" rel="noopener noreferrer">GitHub ↗</a></nav>
-      <small>© {new Date().getFullYear()} Harlen</small>
+      <small>© {new Date().getFullYear()} Harlan</small>
     </footer>
     <script>
       const toggle = document.querySelector<HTMLButtonElement>('.menu-toggle');

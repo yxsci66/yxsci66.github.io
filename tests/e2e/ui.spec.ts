@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 test('reader can discover an article and browse its taxonomy', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: "Harlen's World", exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: "Harlan's World", exact: true })).toBeVisible();
   await expect(page.getByText('重度文青，搬砖码农', { exact: true }).first()).toBeVisible();
   await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '文章', exact: true }).click();
   await expect(page.getByRole('heading', { name: '文章', exact: true })).toBeVisible();
@@ -68,5 +68,5 @@ test('404 stays out of search indexes and offers a working route home', async ({
   await expect(page.locator('link[rel="canonical"]')).toHaveCount(0);
   await expect(page.locator('meta[property="og:url"]')).toHaveCount(0);
   await page.getByRole('link', { name: '回到首页 →', exact: true }).click();
-  await expect(page.getByRole('heading', { name: "Harlen's World", exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: "Harlan's World", exact: true })).toBeVisible();
 });
