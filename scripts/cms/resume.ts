@@ -6,6 +6,7 @@ import { requireValue } from './content.ts';
 import { git, writeJson } from './repository.ts';
 import { parseResumeSource, type ResumeDocument, type ResumeSource } from '../../src/lib/resume-dsl.ts';
 import { encryptResumeOwner, type ResumeOwner } from '../../src/lib/resume-crypto.ts';
+import { resumeWorkHeadings } from '../../src/lib/resume-theme.ts';
 
 export const resumeSourcePath = 'resume/resume.md';
 const objectId = /^[0-9a-f]{40}$/;
@@ -42,7 +43,8 @@ export async function prepareResume(root: string, prepared: string, blob: string
 
 function resumeCharacters(document: ResumeDocument, ownerName: string): string {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 @.+()-_|•·';
-  return [...new Set([...JSON.stringify(document), ...ownerName, ...alphabet])].sort().join('');
+  const generatedHeadings = Object.values(resumeWorkHeadings).join('');
+  return [...new Set([...JSON.stringify(document), ...ownerName, ...alphabet, ...generatedHeadings])].sort().join('');
 }
 
 export async function prepareResumeDocument(prepared: string, source: Extract<ResumeSource, { publish: true }>, key: string): Promise<string[]> {

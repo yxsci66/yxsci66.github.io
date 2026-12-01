@@ -31,6 +31,7 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
     import { decodeResumeOwnerFont, decryptResumeOwner, maxResumeOwnerAssetBytes, type ResumeOwnerEnvelope, type ResumeOwner } from '../../lib/resume-crypto';
     import type { PreparedResume, ResumeDocument } from '../../lib/resume-dsl';
     import { createResumePreview } from '../../lib/resume-preview';
+    import { resumeWorkHeadings } from '../../lib/resume-theme';
 
     const prepared = JSON.parse(document.querySelector('#owner-public-data')!.textContent!) as PreparedResume;
     const form = document.querySelector<HTMLFormElement>('#resume-unlock')!;
@@ -49,9 +50,19 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
     const requests = new Set<AbortController>();
     const objectUrls = new Set<string>();
 
-    function setPreview(complete?: ResumeDocument) {
-      if (!complete && activeIntro === publicIntro) return;
-      const preview = complete ? createResumePreview(complete) : undefined;
+    function ownerDocument(hideBlocks: boolean, full: ResumeOwner['full']): ResumeDocument {
+      const resume = (hideBlocks ? undefined : full?.document) ?? prepared.document;
+      const { filtered, full: fullHeading } = resumeWorkHeadings;
+      const title = hideBlocks ? filtered : fullHeading;
+      const sections = resume.sections.map((section) =>
+        section.title === filtered || section.title === fullHeading ? { ...section, title } : section,
+      );
+      return { ...resume, sections };
+    }
+
+    function setPreview(resume?: ResumeDocument) {
+      if (!resume && activeIntro === publicIntro) return;
+      const preview = resume ? createResumePreview(resume) : undefined;
       const intro = preview?.intro ?? publicIntro;
       activeIntro.replaceWith(intro);
       activeIntro = intro;
@@ -96,7 +107,7 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
       const details = owner;
       if (!details || !actions.contains(button)) return;
       const full = hideBlocks ? undefined : details.full;
-      const resume = full?.document ?? prepared.document;
+      const resume = ownerDocument(hideBlocks, details.full);
       const attempt = generation;
       const controller = new AbortController();
       requests.add(controller);
@@ -147,7 +158,7 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
         hideBlocks.setAttribute('role', 'switch');
         hideBlocks.checked = true;
         hideBlocks.addEventListener('change', () => {
-          if (attempt === generation) setPreview(hideBlocks.checked ? undefined : owner?.full?.document);
+          if (attempt === generation) setPreview(ownerDocument(hideBlocks.checked, details.full));
         });
         const hideLabel = document.createElement('label');
         hideLabel.className = 'owner-visibility';
@@ -160,6 +171,7 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
         relock.type = 'button';
         relock.textContent = '重新锁定';
         relock.addEventListener('click', () => { lock(); input.focus(); });
+        setPreview(ownerDocument(hideBlocks.checked, details.full));
         actions.replaceChildren(hideLabel, download, relock);
         status.textContent = '已解锁。';
         download.focus();

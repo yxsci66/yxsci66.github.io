@@ -1,9 +1,28 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { decodePDFRawStream, PDFDocument, PDFName, PDFDict, PDFRawStream, PDFString } from 'pdf-lib';
+import { decodePDFRawStream, PDFArray, PDFDocument, PDFName, PDFDict, PDFRawStream, PDFString } from 'pdf-lib';
 
 const key = process.env.HARLEN_RESUME_TEST_KEY;
 const phone = '199-0000-0000';
+
+function pdfDrawsHeading(pdf: PDFDocument, heading: string): boolean {
+  const decode = (stream: PDFRawStream) => new TextDecoder().decode(decodePDFRawStream(stream).decode());
+  const unicode = Array.from(heading, (character) => character.charCodeAt(0).toString(16).padStart(4, '0'));
+  return pdf.getPages().some((page) => {
+    const contents = page.node.Contents();
+    const streams = contents instanceof PDFArray ? contents.asArray().map((entry) => pdf.context.lookup(entry)) : [contents];
+    const textOperators = streams.filter((entry) => entry instanceof PDFRawStream).map(decode).join('\n');
+    const fonts = page.node.Resources()!.lookup(PDFName.of('Font'), PDFDict);
+    return fonts.keys().some((name) => {
+      const map = fonts.lookup(name, PDFDict).lookup(PDFName.of('ToUnicode'));
+      if (!(map instanceof PDFRawStream)) return false;
+      const glyphs = new Map(Array.from(decode(map).matchAll(/<([0-9a-f]{4})>\s+<([0-9a-f]{4})>/gi),
+        ([, glyph, code]) => [code.toLowerCase(), glyph.toUpperCase()]));
+      const encoded = unicode.map((code) => glyphs.get(code));
+      return encoded.every(Boolean) && textOperators.includes(`<${encoded.join('')}> Tj`);
+    });
+  });
+}
 
 test.describe('prepared online resume and browser-local owner PDF', () => {
   test.skip(!key, 'Run against the prepared resume fixture with HARLEN_RESUME_TEST_KEY.');
@@ -11,6 +30,7 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
   test('public page has contact email, no private phone or export control, and mobile layout fits', async ({ page }) => {
     await page.goto('/resume/');
     await expect(page.locator('.resume-heading h1')).toContainText('Example Engineer');
+    await expect(page.getByRole('heading', { name: '工作经历', exact: true })).toBeVisible();
     expect(await page.content()).not.toContain('示例工程师');
     await expect(page.getByText('可见相邻条目。')).toBeVisible();
     expect(await page.content()).not.toMatch(/HiddenEntryCanary|HiddenProjectCanary/);
@@ -64,6 +84,7 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
     await input.fill(key!);
     await page.getByRole('button', { name: '解锁', exact: true }).click();
     await expect(page.locator('.resume-contact')).toContainText(phone);
+    await expect(page.getByRole('heading', { name: '主要工作经历', exact: true })).toBeVisible();
     await expect(input).toHaveValue('');
     const downloadPromise = page.waitForEvent('download');
     await page.getByRole('button', { name: '下载 PDF', exact: true }).click();
@@ -72,6 +93,8 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
     const path = await download.path();
     expect(path).toBeTruthy();
     const pdf = await PDFDocument.load(await readFile(path!));
+    expect(pdfDrawsHeading(pdf, '主要工作经历')).toBe(true);
+    expect(pdfDrawsHeading(pdf, '工作经历')).toBe(false);
     expect(pdf.getAuthor()).toBe('示例工程师');
     expect(pdf.getPageCount()).toBe(1);
     expect(pdf.getPages()[0].getWidth()).toBeCloseTo(595.28, 1);
@@ -115,17 +138,22 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
     const hide = page.getByRole('switch', { name: '隐藏内容块', exact: true });
     const hiddenProject = page.getByRole('heading', { name: 'HiddenProjectCanary', exact: true });
     const hiddenEntry = page.getByRole('link', { name: 'HiddenEntryCanary', exact: true });
+    const filteredHeading = page.getByRole('heading', { name: '主要工作经历', exact: true });
+    const fullHeading = page.getByRole('heading', { name: '工作经历', exact: true });
     const input = page.getByLabel('导出密钥');
     const unlock = page.getByRole('button', { name: '解锁', exact: true });
     await expect(hide).toHaveCount(0);
     await input.fill(key!);
     await unlock.click();
     await expect(hide).toBeChecked({ timeout: 5000 });
+    await expect(filteredHeading).toBeVisible();
     await expect(hiddenProject).toHaveCount(0);
     await expect(hiddenEntry).toHaveCount(0);
 
     await hide.click();
     await expect(hide).not.toBeChecked();
+    await expect(fullHeading).toBeVisible();
+    await expect(filteredHeading).toHaveCount(0);
     await expect(hiddenProject).toBeVisible();
     await expect(hiddenEntry).toBeVisible();
     await expect(page.getByText('龘字仅用于全文导出验收。')).toBeVisible();
@@ -135,6 +163,8 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
       page.getByRole('button', { name: '下载 PDF', exact: true }).click(),
     ]);
     const pdf = await PDFDocument.load(await readFile((await download.path())!));
+    expect(pdfDrawsHeading(pdf, '工作经历')).toBe(true);
+    expect(pdfDrawsHeading(pdf, '主要工作经历')).toBe(false);
     const links = pdf.getPages().flatMap((pdfPage) => (pdfPage.node.Annots()?.asArray() ?? []).map((entry) =>
       pdf.context.lookup(entry, PDFDict).lookup(PDFName.of('A'), PDFDict).lookup(PDFName.of('URI'), PDFString).decodeText()));
     expect(links).toEqual(expect.arrayContaining([
@@ -153,6 +183,7 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
 
     await hide.click();
     await expect(hide).toBeChecked();
+    await expect(filteredHeading).toBeVisible();
     await expect(hiddenProject).toHaveCount(0);
     await expect(hiddenEntry).toHaveCount(0);
     await hide.click();
