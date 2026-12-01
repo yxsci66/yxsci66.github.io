@@ -25,6 +25,26 @@ test('current compact content fits one A4 page with model order, emphasis and li
   assert.ok(pages[0].runs.some((run) => run.href === 'https://example.invalid/'));
 });
 
+test('experience dates use the right margin on the title row and when space is tight', () => {
+  const date = '2022.01 – 2026.01';
+  const short = '测试企业';
+  const long = '较长的经历标题'.repeat(6);
+  const [page] = layoutResumePdf({ ...document, sections: [{ title: '工作经历', blocks: [
+    { type: 'company', title: short, date },
+    { type: 'company', title: long, date },
+  ] }] }, '', fonts);
+  const dates = page.runs.filter(run => run.text === date);
+  assert.equal(dates.length, 2);
+  for (const run of dates) {
+    assert.ok(Math.abs(run.x + metrics.widthOfTextAtSize(date, run.size) - (595.28 - 36)) < 0.01);
+  }
+  const shortTitle = page.runs.find(run => run.text === short)!;
+  const longTitle = page.runs.find(run => run.text === long)!;
+  assert.equal(dates[0].top, shortTitle.top);
+  assert.ok(dates[0].x > shortTitle.x + metrics.widthOfTextAtSize(short, shortTitle.size));
+  assert.ok(dates[1].top > longTitle.top);
+});
+
 test('long CJK paragraphs wrap and paginate without dropping or overflowing text', () => {
   const long = '多行中文内容用于分页验证。'.repeat(600);
   const extended: ResumeDocument = { ...document, sections: [{ title: '扩展内容', blocks: [{ type: 'paragraph', content: [{ type: 'text', text: long }] }] }] };

@@ -82,8 +82,20 @@ export function layoutResumePdf(document: ResumeDocument, phone: string, fonts: 
           gap(1);
         }
       } else if (block.type === 'company') {
-        ensure(32);
-        text(plain(`${block.title}  ${block.date}`), { size: 10.4, leading: 16, bold: true });
+        const size = 10.4;
+        const leading = 16;
+        const dateX = pageWidth - margin - fonts.bold.widthOfTextAtSize(block.date, size);
+        ensure(2 * leading);
+        text(plain(block.title), { size, leading, bold: true });
+        const title = current().runs.at(-1)!;
+        const titleEnd = title.x + fonts.bold.widthOfTextAtSize(title.text, size);
+        const fitsOnTitleLine = titleEnd + bodySize <= dateX;
+        if (!fitsOnTitleLine) ensure(leading);
+        current().runs.push({
+          text: block.date, x: dateX, top: fitsOnTitleLine ? title.top : top,
+          size, face: 'bold', italic: false, color: 'ink',
+        });
+        if (!fitsOnTitleLine) gap(leading);
       } else if (block.type === 'project') {
         ensure(30);
         text(plain(block.title), { size: 10, leading: 15, bold: true });
