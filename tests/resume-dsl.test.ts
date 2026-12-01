@@ -101,3 +101,31 @@ test('private H1 name maps to the public alias without leaking private fields', 
   assert.throws(() => parseResumeSource(mapped.replace('publicName: Harlan', 'publicName: 示例私名')), /private and public names must differ/);
   assert.throws(() => parseResumeSource(mapped.replace('开发可靠的', '示例私名开发可靠的')), /private name in public body/);
 });
+
+test('hidden entries and heading subtrees are removed before public validation', () => {
+  const withHiddenItem = source.replace('- 保留原始工作描述。', [
+    '::: hidden', '- 示例私名与 19900000001 <private>', ':::', '- 保留原始工作描述。',
+  ].join('\n'));
+  const withHiddenHeadings = withHiddenItem.replace('## 教育经历', [
+    '::: hidden', '#### 私有项目', '- 内部项目工作', ':::', '',
+    '::: hidden', '### 私有公司 · 2020.01 - 2022.01', '#### 下属项目', '- 内部公司工作', ':::', '',
+    '::: hidden', '## 私有板块', '保留在私有源稿', ':::', '', '## 教育经历',
+  ].join('\n'));
+  assert.deepEqual(parseResumeSource(withHiddenHeadings), parseResumeSource(source));
+  assert.deepEqual(parseResumeSource(withHiddenHeadings.replace(/\n/g, '\r\n')), parseResumeSource(source));
+});
+
+test('invalid hiding directives and incomplete heading blocks fail closed', () => {
+  for (const prefix of [':::\n', '::: hidden\n', '::: hidden typo\n']) {
+    assert.throws(() => parseResumeSource(source.replace('## 教育经历', prefix + '## 教育经历')), /hidden block/);
+  }
+  assert.throws(() => parseResumeSource(source.replace('#### 示例项目', '::: hidden\n#### 示例项目\n:::')), /include all content/);
+});
+
+test('hiding the only entry drops the empty parent section', () => {
+  const input = source.replace('示例大学 · 本科 · 2018.09 - 2022.06',
+    '::: hidden\n示例大学 · 本科 · 2018.09 - 2022.06\n:::');
+  const result = parseResumeSource(input);
+  assert.ok(result.publish);
+  assert.deepEqual(result.document.sections.map(section => section.title), ['工作经历']);
+});

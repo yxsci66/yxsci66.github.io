@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { PDFDocument, PDFName, PDFDict } from 'pdf-lib';
+import { PDFDocument, PDFName, PDFDict, PDFString } from 'pdf-lib';
 
 const key = process.env.HARLEN_RESUME_TEST_KEY;
 const phone = '199-0000-0000';
@@ -12,6 +12,8 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
     await page.goto('/resume/');
     await expect(page.locator('.resume-heading h1')).toContainText('Example Engineer');
     expect(await page.content()).not.toContain('示例工程师');
+    await expect(page.getByText('可见相邻条目。')).toBeVisible();
+    expect(await page.content()).not.toMatch(/HiddenEntryCanary|HiddenProjectCanary/);
     await expect(page.locator('.resume-intro br + a')).toHaveAttribute('href', 'https://example.test/resume/');
     await expect(page.locator('.resume-heading h1')).toContainText('Agent 全栈工程师');
     await expect(page.getByRole('link', { name: 'fixture@example.test', exact: true })).toHaveAttribute('href', 'mailto:fixture@example.test');
@@ -80,7 +82,11 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
       const font = fontResources.lookup(fontName, PDFDict);
       expect(font.has(PDFName.of('ToUnicode'))).toBe(true);
     }
-    expect(pdf.getPages()[0].node.Annots()!.size()).toBeGreaterThan(0);
+    const annotations = pdf.getPages()[0].node.Annots()!;
+    const links = annotations.asArray().map((entry) =>
+      pdf.context.lookup(entry, PDFDict).lookup(PDFName.of('A'), PDFDict).lookup(PDFName.of('URI'), PDFString).decodeText());
+    expect(links).toContain('https://example.test/resume/');
+    expect(links.some((link) => link.includes('/hidden-resume-'))).toBe(false);
     expect(await page.evaluate(() => ({ local: Object.keys(localStorage), session: Object.keys(sessionStorage), query: location.search, hash: location.hash }))).toEqual({ local: [], session: [], query: '', hash: '' });
     for (const request of requests) {
       expect(request.url).not.toContain(key!);

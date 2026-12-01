@@ -53,7 +53,7 @@ export function validateResumeDocument(value: unknown): asserts value is ResumeD
   publicText(doc.name); publicText(doc.role); publicText(doc.email);
   if (!emailPattern.test(doc.email)) fail('invalid email');
   validateInline(doc.intro);
-  if (!Array.isArray(doc.sections) || !doc.sections.length) fail('missing sections');
+  if (!Array.isArray(doc.sections)) fail('missing sections');
   for (const raw of doc.sections) {
     const section = record(raw); keys(section, 'title,blocks'); publicText(section.title);
     if (!Array.isArray(section.blocks) || !section.blocks.length) fail('empty section');
@@ -87,7 +87,36 @@ function inline(tokens: Token[]): ResumeInline[] {
   });
 }
 
-/** Parse the private DSL; Owner-only fields are never copied into the public document. */
+/** Remove explicit private Markdown ranges before any public parsing or validation. */
+function visibleResumeBody(body: string): string {
+  const lines: string[] = [];
+  let depth = 0;
+  let boundary = Infinity;
+  for (const line of body.split('\n')) {
+    const marker = line.trim();
+    if (marker === '::: hidden') { depth++; continue; }
+    if (marker === ':::') {
+      if (!depth) fail('unmatched hidden block delimiter');
+      depth--;
+      continue;
+    }
+    if (marker.startsWith(':::')) fail('invalid hidden block delimiter');
+    const headingLevel = /^ {0,3}(#{1,6})(?:[ \t]|$)/.exec(line)?.[1].length;
+    if (depth) {
+      if (headingLevel) boundary = Math.min(boundary, headingLevel);
+      continue;
+    }
+    if (marker && Number.isFinite(boundary)) {
+      if (!headingLevel || headingLevel > boundary) fail('hidden block must include all content under its heading');
+      boundary = Infinity;
+    }
+    lines.push(line);
+  }
+  if (depth) fail('unclosed hidden block');
+  return lines.join('\n');
+}
+
+/** Parse the private DSL; owner-only fields are never copied into the public document. */
 export function parseResumeSource(raw: string): ResumeSource {
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/.exec(raw.replace(/^\uFEFF/, ''));
   if (!match) fail('frontmatter required');
@@ -102,7 +131,8 @@ export function parseResumeSource(raw: string): ResumeSource {
   const mappedName = meta[identityField];
   const namePattern = /^[\p{L} ·-]{1,60}$/u;
   if (typeof mappedName !== 'string' || !namePattern.test(mappedName) || mappedName.trim() !== mappedName) fail('invalid name mapping');
-  const body = match[2].replace(/\r\n?/g, '\n');
+  const sourceBody = match[2].replace(/\r\n?/g, '\n');
+  const body = visibleResumeBody(sourceBody);
   if (/[<>]/.test(body) || phone.test(body) || /tel\s*:/i.test(body)) fail('private or HTML content in public body');
   const tokens = Lexer.lex(body).filter((token) => token.type !== 'space');
   const heading = tokens.shift();
@@ -138,6 +168,8 @@ export function parseResumeSource(raw: string): ResumeSource {
       }) });
     } else fail('unsupported block Markdown');
   }
+  if (body !== sourceBody) document.sections = document.sections.filter((item) => item.blocks.length > 0);
+  else if (!document.sections.length) fail('missing sections');
   validateResumeDocument(document);
   const normalizedOwnerName = ownerName.normalize('NFKC');
   const publicBody = body.slice(body.indexOf(heading.raw) + heading.raw.length);
