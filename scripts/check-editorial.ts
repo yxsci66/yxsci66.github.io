@@ -57,14 +57,15 @@ try {
     '', '#### 营销 Agent', '', '- **工具设计。** 保障数据一致性。',
     '::: hidden', '- [HiddenEntryCanary](https://example.test/hidden-resume-entry)', ':::',
     '- 可见相邻条目。', '',
-    '::: hidden', '#### HiddenProjectCanary', '- [HiddenProjectDetails](https://example.test/hidden-resume-project)', ':::',
+    '::: hidden', '#### HiddenProjectCanary', '- [HiddenProjectDetails](https://example.test/hidden-resume-project)',
+    '- 龘字仅用于全文导出验收。', ':::',
     '', '## 教育经历', '', '示例大学 · 本科',
-  ].join('\n'));
+  ].join('\n'), { includeHidden: true });
   assert.ok(resume.publish);
   const resumeForbidden = await prepareResumeDocument(mixed, resume, resumeKey);
   run(['build'], { HARLEN_PRODUCTION: '1', HARLEN_CONTENT_ROOT: mixed });
   const output = resolve(workspace, 'dist');
-  await sealOutput(output, [...resumeForbidden, 'HiddenEntryCanary', 'HiddenProjectCanary', 'hidden-resume-entry', 'hidden-resume-project']);
+  await sealOutput(output, [...resumeForbidden, 'HiddenEntryCanary', 'HiddenProjectCanary', 'hidden-resume-entry', 'hidden-resume-project', '龘字仅用于全文导出验收']);
   await verifyOutput(output);
   run(['exec', 'playwright', 'test', 'tests/e2e/resume.spec.ts'], { HARLEN_RESUME_TEST_KEY: resumeKey });
   run(['exec', 'playwright', 'test', 'tests/e2e/editorial.spec.ts'], { HARLEN_EDITORIAL_TEST_ID: id });

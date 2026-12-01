@@ -129,3 +129,162 @@ test('hiding the only entry drops the empty parent section', () => {
   assert.ok(result.publish);
   assert.deepEqual(result.document.sections.map(section => section.title), ['工作经历']);
 });
+
+test('opt-in parsing restores hidden list content and keeps the public document filtered', () => {
+  const input = source.replace('- 保留原始工作描述。', [
+    '::: hidden',
+    '- **内部事项**：示例私名、19900000001 <private>。[例子](https://example.invalid/private)',
+    ':::',
+    '- 保留原始工作描述。',
+  ].join('\n'));
+  const result = parseResumeSource(input, { includeHidden: true });
+  assert.ok(result.publish && result.fullDocument);
+  const original = parseResumeSource(source);
+  assert.ok(original.publish);
+  assert.deepEqual(result.document, original.document);
+  assert.equal(result.fullDocument.name, result.document.name);
+  assert.equal(result.fullDocument.role, result.document.role);
+  assert.equal(result.fullDocument.email, result.document.email);
+  assert.deepEqual(result.fullDocument.sections[0].blocks[2], {
+    type: 'list',
+    items: [
+      [{ type: 'strong', text: '实现。' }, { type: 'text', text: ' 交付 ' },
+        { type: 'link', text: '示例工具', href: 'https://example.invalid/tool' }, { type: 'text', text: '。' }],
+      [{ type: 'strong', text: '内部事项' }, { type: 'text', text: '：示例私名、19900000001 ' },
+        { type: 'text', text: '<private>' }, { type: 'text', text: '。' },
+        { type: 'link', text: '例子', href: 'https://example.invalid/private' }],
+      [{ type: 'text', text: '保留原始工作描述。' }],
+    ],
+  });
+});
+
+test('opt-in parsing restores nested hidden sections with their heading hierarchy', () => {
+  const input = source.replace('## 教育经历', [
+    ':::hidden', '## 私有板块', '### 私有公司 · 2020.01 - 2022.01', '::: hidden',
+    '#### 下属项目', '- 内部公司工作', ':::', ':::', '', '## 教育经历',
+  ].join('\n'));
+  const result = parseResumeSource(input, { includeHidden: true });
+  assert.ok(result.publish && result.fullDocument);
+  assert.deepEqual(result.document.sections.map(section => section.title), ['工作经历', '教育经历']);
+  assert.deepEqual(result.fullDocument.sections[1], {
+    title: '私有板块',
+    blocks: [
+      { type: 'company', title: '私有公司', date: '2020.01 - 2022.01' },
+      { type: 'project', title: '下属项目' },
+      { type: 'list', items: [[{ type: 'text', text: '内部公司工作' }]] },
+    ],
+  });
+});
+
+test('unsupported hidden Markdown stays literal without consuming later visible sections', () => {
+  const input = source.replace('## 教育经历', [
+    '::: hidden', '[电话](tel:19900000001)', '', '<div>', '私有说明', ':::', '## 教育经历',
+  ].join('\n'));
+  const result = parseResumeSource(input, { includeHidden: true });
+  assert.ok(result.publish && result.fullDocument);
+  assert.deepEqual(result.fullDocument.sections[0].blocks.slice(-2), [
+    { type: 'paragraph', content: [{ type: 'text', text: '[电话](tel:19900000001)' }] },
+    { type: 'paragraph', content: [{ type: 'text', text: '<div>' }, { type: 'break' }, { type: 'text', text: '私有说明' }] },
+  ]);
+  assert.deepEqual(result.fullDocument.sections[1], result.document.sections[1]);
+});
+
+test('an empty hidden link label is restored as literal text', () => {
+  const input = source.replace('## 教育经历', [
+    '::: hidden', '[](https://example.invalid)', ':::', '', '## 教育经历',
+  ].join('\n'));
+  const result = parseResumeSource(input, { includeHidden: true });
+  assert.ok(result.publish && result.fullDocument);
+  assert.deepEqual(result.fullDocument.sections[0].blocks.at(-1), {
+    type: 'paragraph', content: [{ type: 'text', text: '[](https://example.invalid)' }],
+  });
+});
+
+test('opt-in parsing restores simple hidden lists written with blank lines', () => {
+  const input = source.replace('## 教育经历', [
+    '::: hidden', '- 第一项', '', '- 第二项', ':::', '', '## 教育经历',
+  ].join('\n'));
+  const result = parseResumeSource(input, { includeHidden: true });
+  assert.ok(result.publish && result.fullDocument);
+  assert.deepEqual(result.fullDocument.sections[0].blocks.at(-1), {
+    type: 'list', items: [[{ type: 'text', text: '第一项' }], [{ type: 'text', text: '第二项' }]],
+  });
+});
+
+test('an unchanged normalized document has no complete variant', () => {
+  for (const input of [source, source.replace('## 教育经历', '::: hidden\n\n:::\n## 教育经历')]) {
+    const result = parseResumeSource(input, { includeHidden: true });
+    assert.ok(result.publish);
+    assert.equal(Object.hasOwn(result, 'fullDocument'), false);
+  }
+});
+
+test('opt-in parsing restores hidden introductory text before the first section', () => {
+  const input = source.replace('## 工作经历', [
+    '::: hidden', '补充简介。', ':::', '', '## 工作经历',
+  ].join('\n'));
+  const result = parseResumeSource(input, { includeHidden: true });
+  assert.ok(result.publish && result.fullDocument);
+  assert.deepEqual(result.fullDocument.intro, [
+    ...result.document.intro, { type: 'break' }, { type: 'text', text: '补充简介。' },
+  ]);
+});
+
+test('a hidden intro line preserves emphasis across both directive boundaries', () => {
+  const input = source.replace('开发可靠的 **软件**，记录 *实践*。', [
+    '**简介开头', '::: hidden', '隐藏简介续行', ':::', '简介结尾**',
+  ].join('\n'));
+  const result = parseResumeSource(input, { includeHidden: true });
+  assert.ok(result.publish && result.fullDocument);
+  assert.deepEqual(result.document.intro, [{ type: 'strong', text: '简介开头\n简介结尾' }]);
+  assert.deepEqual(result.fullDocument.intro, [{ type: 'strong', text: '简介开头\n隐藏简介续行\n简介结尾' }]);
+});
+
+test('a hidden indented line remains inside its unordered list item', () => {
+  const input = source.replace('- 保留原始工作描述。', [
+    '- 保留原始工作描述。', '::: hidden', '  隐藏的同项续行。', ':::', '- 第三项。',
+  ].join('\n'));
+  const result = parseResumeSource(input, { includeHidden: true });
+  assert.ok(result.publish && result.fullDocument);
+  const list = result.fullDocument.sections[0].blocks[2];
+  assert.ok(list.type === 'list');
+  assert.deepEqual(list.items.slice(1), [
+    [{ type: 'text', text: '保留原始工作描述。\n隐藏的同项续行。' }],
+    [{ type: 'text', text: '第三项。' }],
+  ]);
+  assert.equal(result.fullDocument.sections[0].blocks.length, 3);
+});
+
+test('an unrelated hidden unsafe link keeps intact formatting elsewhere in the owner document', () => {
+  const input = source
+    .replace('开发可靠的 **软件**，记录 *实践*。', [
+      '**简介开头', '::: hidden', '隐藏简介续行', ':::', '简介结尾**',
+    ].join('\n'))
+    .replace('- 保留原始工作描述。', [
+      '- 保留原始工作描述。', '::: hidden', '  隐藏的同项续行。', ':::',
+    ].join('\n'))
+    .replace('## 教育经历', [
+      '::: hidden', '[电话](tel:19900000001)', ':::', '', '## 教育经历',
+    ].join('\n'));
+  const result = parseResumeSource(input, { includeHidden: true });
+  assert.ok(result.publish && result.fullDocument);
+  assert.deepEqual(result.fullDocument.intro, [{ type: 'strong', text: '简介开头\n隐藏简介续行\n简介结尾' }]);
+  const list = result.fullDocument.sections[0].blocks[2];
+  assert.ok(list.type === 'list');
+  assert.deepEqual(list.items[1], [{ type: 'text', text: '保留原始工作描述。\n隐藏的同项续行。' }]);
+  assert.deepEqual(result.fullDocument.sections[0].blocks[3], {
+    type: 'paragraph', content: [{ type: 'text', text: '[电话](tel:19900000001)' }],
+  });
+});
+
+test('owner document validation allows private text with the same safe HTTPS links', () => {
+  const result = parseResumeSource(source);
+  assert.ok(result.publish);
+  const privateText = { ...result.document, intro: [{ type: 'text', text: '示例私名 19900000001 <private>' }] };
+  assert.throws(() => validateResumeDocument(privateText), /unsafe or empty public text/);
+  validateResumeDocument(privateText, { allowPrivateText: true });
+  for (const href of ['tel:19900000001', 'https://example.invalid/%3Cscript%3E']) {
+    const withUnsafeLink = { ...result.document, intro: [{ type: 'link', text: '私有链接', href }] };
+    assert.throws(() => validateResumeDocument(withUnsafeLink, { allowPrivateText: true }), /resume/);
+  }
+});

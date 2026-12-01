@@ -28,20 +28,35 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
   </div>
   <script id="owner-public-data" type="application/json" is:inline set:html={publicData}></script>
   <script>
-    import { decryptResumeOwner, type ResumeOwnerEnvelope, type ResumeOwner } from '../../lib/resume-crypto';
-    import type { PreparedResume } from '../../lib/resume-dsl';
+    import { decodeResumeOwnerFont, decryptResumeOwner, maxResumeOwnerAssetBytes, type ResumeOwnerEnvelope, type ResumeOwner } from '../../lib/resume-crypto';
+    import type { PreparedResume, ResumeDocument } from '../../lib/resume-dsl';
+    import { createResumePreview } from '../../lib/resume-preview';
 
     const prepared = JSON.parse(document.querySelector('#owner-public-data')!.textContent!) as PreparedResume;
     const form = document.querySelector<HTMLFormElement>('#resume-unlock')!;
     const input = document.querySelector<HTMLInputElement>('#owner-key')!;
     const status = document.querySelector<HTMLParagraphElement>('#owner-status')!;
     const actions = document.querySelector<HTMLDivElement>('#owner-actions')!;
-    const contact = document.querySelector<HTMLParagraphElement>('.resume-contact')!;
+    const article = document.querySelector<HTMLElement>('.resume-document')!;
+    const heading = article.querySelector('header')!;
+    const contact = heading.querySelector<HTMLParagraphElement>('.resume-contact')!;
+    const publicIntro = heading.querySelector<HTMLParagraphElement>('.resume-intro')!;
+    const publicNodes = Array.from(article.childNodes);
+    let activeIntro = publicIntro;
     let owner: ResumeOwner | null = null;
     let generation = 0;
     let phoneNode: HTMLSpanElement | null = null;
     const requests = new Set<AbortController>();
     const objectUrls = new Set<string>();
+
+    function setPreview(complete?: ResumeDocument) {
+      if (!complete && activeIntro === publicIntro) return;
+      const preview = complete ? createResumePreview(complete) : undefined;
+      const intro = preview?.intro ?? publicIntro;
+      activeIntro.replaceWith(intro);
+      activeIntro = intro;
+      article.replaceChildren(...(preview ? [heading, ...preview.sections] : publicNodes));
+    }
 
     function lock() {
       generation++;
@@ -49,6 +64,7 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
       input.value = '';
       phoneNode?.remove();
       phoneNode = null;
+      setPreview();
       actions.replaceChildren();
       form.hidden = false;
       form.querySelector<HTMLButtonElement>('button')!.disabled = false;
@@ -67,27 +83,35 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
       return bytes;
     }
 
-    async function exportPdf(button: HTMLButtonElement) {
-      if (!owner) return;
+    async function loadFonts(full: ResumeOwner['full'], controller: AbortController) {
+      if (full) return { regular: decodeResumeOwnerFont(full.fonts.regular), bold: decodeResumeOwnerFont(full.fonts.bold) };
+      const [regular, bold] = await Promise.all([
+        readAsset('/resume-assets/NotoSansSC-Regular.ttf', 32 * 1024 * 1024, controller),
+        readAsset('/resume-assets/NotoSansSC-Bold.ttf', 32 * 1024 * 1024, controller),
+      ]);
+      return { regular, bold };
+    }
+
+    async function exportPdf(button: HTMLButtonElement, hideBlocks: boolean) {
+      const details = owner;
+      if (!details || !actions.contains(button)) return;
+      const full = hideBlocks ? undefined : details.full;
+      const resume = full?.document ?? prepared.document;
       const attempt = generation;
       const controller = new AbortController();
       requests.add(controller);
       button.disabled = true;
       status.textContent = '正在生成 PDF…';
       try {
-        const [{ renderResumePdf }, regular, bold] = await Promise.all([
-          import('../../lib/resume-pdf'),
-          readAsset('/resume-assets/NotoSansSC-Regular.ttf', 32 * 1024 * 1024, controller),
-          readAsset('/resume-assets/NotoSansSC-Bold.ttf', 32 * 1024 * 1024, controller),
-        ]);
-        if (attempt !== generation || !owner) return;
-        const bytes = await renderResumePdf({ ...prepared.document, name: owner.name }, owner.phone, { regular, bold });
-        if (attempt !== generation || !owner) { bytes.fill(0); return; }
+        const [{ renderResumePdf }, fonts] = await Promise.all([import('../../lib/resume-pdf'), loadFonts(full, controller)]);
+        if (attempt !== generation) return;
+        const bytes = await renderResumePdf({ ...resume, name: details.name }, details.phone, fonts);
+        if (attempt !== generation) { bytes.fill(0); return; }
         const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
         objectUrls.add(url);
         const link = document.createElement('a');
         link.href = url;
-        link.download = `${owner.name}_${prepared.document.role.replace(/\s/g, '')}.pdf`;
+        link.download = `${details.name}_${resume.role.replace(/\s/g, '')}.pdf`;
         link.click();
         window.setTimeout(() => { URL.revokeObjectURL(url); objectUrls.delete(url); }, 1000);
         status.textContent = 'PDF 已生成。';
@@ -107,7 +131,8 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
       form.querySelector<HTMLButtonElement>('button')!.disabled = true;
       status.textContent = '正在解锁…';
       try {
-        const bytes = await readAsset(`/resume-assets/owner.json?revision=${prepared.revision}`, 10000, controller);
+        const bytes = await readAsset(`/resume-assets/owner.json?revision=${prepared.revision}`, maxResumeOwnerAssetBytes, controller);
+        if (attempt !== generation) return;
         const envelope = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as { version: number; revision: string; owner: ResumeOwnerEnvelope };
         if (Object.keys(envelope).sort().join(',') !== 'owner,revision,version' || envelope.version !== 2 || envelope.revision !== prepared.revision) throw new Error('Revision mismatch');
         const details = await decryptResumeOwner(envelope.owner, input.value, prepared.revision);
@@ -117,23 +142,35 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
         phoneNode.textContent = ` · ${details.phone}`;
         contact.append(phoneNode);
         form.hidden = true;
+        const hideBlocks = document.createElement('input');
+        hideBlocks.type = 'checkbox';
+        hideBlocks.setAttribute('role', 'switch');
+        hideBlocks.checked = true;
+        hideBlocks.addEventListener('change', () => {
+          if (attempt === generation) setPreview(hideBlocks.checked ? undefined : owner?.full?.document);
+        });
+        const hideLabel = document.createElement('label');
+        hideLabel.className = 'owner-visibility';
+        hideLabel.append(hideBlocks, '隐藏内容块');
         const download = document.createElement('button');
         download.type = 'button';
         download.textContent = '下载 PDF';
-        download.addEventListener('click', () => { void exportPdf(download); });
+        download.addEventListener('click', () => { void exportPdf(download, hideBlocks.checked); });
         const relock = document.createElement('button');
         relock.type = 'button';
         relock.textContent = '重新锁定';
         relock.addEventListener('click', () => { lock(); input.focus(); });
-        actions.replaceChildren(download, relock);
+        actions.replaceChildren(hideLabel, download, relock);
         status.textContent = '已解锁。';
         download.focus();
       } catch {
         if (attempt === generation) status.textContent = '无法解锁，请检查密钥和网络后重试。';
       } finally {
-        input.value = '';
         requests.delete(controller);
-        if (attempt === generation) form.querySelector<HTMLButtonElement>('button')!.disabled = false;
+        if (attempt === generation) {
+          input.value = '';
+          form.querySelector<HTMLButtonElement>('button')!.disabled = false;
+        }
       }
     });
     window.addEventListener('pagehide', lock);
@@ -148,6 +185,8 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
   .owner-input-row{display:flex;gap:10px}.owner-input-row input{min-width:0;width:min(440px,100%);padding:8px 10px;border:1px solid var(--line);border-radius:3px;background:white}
   .owner-access :global(button){padding:8px 16px;border:1px solid #426b59;border-radius:3px;background:#426b59;color:#fffefa;white-space:nowrap}
   .owner-access :global(button:disabled){opacity:.55;cursor:wait}.owner-access #owner-status{min-height:24px;margin-top:12px}
-  .owner-access .resume-actions{display:flex;gap:10px}.owner-access .resume-actions:empty{display:none}
+  .owner-access .resume-actions{display:flex;flex-wrap:wrap;gap:10px}.owner-access .resume-actions:empty{display:none}
+  .owner-access :global(.owner-visibility){display:inline-flex;align-items:center;gap:8px;margin:0;padding:8px 12px;border:1px solid var(--line);border-radius:3px;cursor:pointer}
+  .owner-access :global(.owner-visibility input){width:1.1rem;height:1.1rem;accent-color:#426b59;cursor:pointer}
   @media(max-width:600px){.owner-access{padding:18px}.owner-input-row{flex-wrap:wrap}.owner-input-row input{width:100%}}
 </style>

@@ -4,8 +4,8 @@ import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { requireValue } from './content.ts';
 import { git, writeJson } from './repository.ts';
-import { parseResumeSource, type ResumeSource } from '../../src/lib/resume-dsl.ts';
-import { encryptResumeOwner } from '../../src/lib/resume-crypto.ts';
+import { parseResumeSource, type ResumeDocument, type ResumeSource } from '../../src/lib/resume-dsl.ts';
+import { encryptResumeOwner, type ResumeOwner } from '../../src/lib/resume-crypto.ts';
 
 export const resumeSourcePath = 'resume/resume.md';
 const objectId = /^[0-9a-f]{40}$/;
@@ -22,12 +22,12 @@ export function resumeBlob(root: string, commit: string): string | null {
   return match[1];
 }
 
-export function readResumeBlob(root: string, blob: string) {
+export function readResumeBlob(root: string, blob: string, options: { includeHidden?: boolean } = {}) {
   requireValue(objectId.test(blob), 'Invalid resume source revision');
   const size = Number(git(root, ['cat-file', '-s', blob]));
   requireValue(size > 0 && size <= 64 * 1024, 'Resume source outside size limit');
   try {
-    return parseResumeSource(git(root, ['cat-file', 'blob', blob]));
+    return parseResumeSource(git(root, ['cat-file', 'blob', blob]), options);
   } catch {
     throw new Error('Invalid resume Markdown. Check the private resume DSL locally before publishing.');
   }
@@ -35,26 +35,37 @@ export function readResumeBlob(root: string, blob: string) {
 
 export async function prepareResume(root: string, prepared: string, blob: string | null | undefined, key: string | undefined): Promise<string[]> {
   if (!blob) return [];
-  const source = readResumeBlob(root, blob);
+  const source = readResumeBlob(root, blob, { includeHidden: true });
   requireValue(source.publish && key, 'Published resume and its dedicated export key are required');
   return prepareResumeDocument(prepared, source, key);
 }
 
+function resumeCharacters(document: ResumeDocument, ownerName: string): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 @.+()-_|•·';
+  return [...new Set([...JSON.stringify(document), ...ownerName, ...alphabet])].sort().join('');
+}
+
 export async function prepareResumeDocument(prepared: string, source: Extract<ResumeSource, { publish: true }>, key: string): Promise<string[]> {
   const revision = randomBytes(32).toString('hex');
-  const owner = await encryptResumeOwner({ name: source.ownerName, phone: source.ownerPhone }, key, revision);
+  const details: ResumeOwner = { name: source.ownerName, phone: source.ownerPhone };
+  const publicCharacters = resumeCharacters(source.document, source.ownerName);
+  const privateCharacters = source.fullDocument && resumeCharacters(source.fullDocument, source.ownerName);
+  if (source.fullDocument) details.full = { document: source.fullDocument, fonts: { regular: '', bold: '' } };
+  const publicFonts = new Map<string, Buffer>();
+  const upstream = new URL('../../vendor/resume-fonts/', import.meta.url);
+  for (const [face, name] of [['regular', 'NotoSansSC-Regular.ttf'], ['bold', 'NotoSansSC-Bold.ttf']] as const) {
+    const font = await readFile(new URL(name, upstream));
+    publicFonts.set(name, await subsetFont(font, publicCharacters, { targetFormat: 'truetype' }));
+    if (details.full && privateCharacters) {
+      const privateFont = await subsetFont(font, privateCharacters, { targetFormat: 'truetype' });
+      details.full.fonts[face] = privateFont.toString('base64url');
+    }
+  }
+  const owner = await encryptResumeOwner(details, key, revision);
   await writeJson(path.join(prepared, 'resume.json'), { revision, document: source.document });
   const assets = path.join(prepared, 'public', 'resume-assets');
   await mkdir(assets, { recursive: true });
-  // Include only glyphs from the public model, the owner name glyphs and a fixed alphabet for contact text.
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 @.+()-_|•·';
-  const characters = [...new Set([...JSON.stringify(source.document), ...source.ownerName, ...alphabet])].sort().join('');
-  const upstream = new URL('../../vendor/resume-fonts/', import.meta.url);
-  for (const name of ['NotoSansSC-Regular.ttf', 'NotoSansSC-Bold.ttf']) {
-    const font = await readFile(new URL(name, upstream));
-    const subset = await subsetFont(font, characters, { targetFormat: 'truetype' });
-    await writeFile(path.join(assets, name), subset);
-  }
+  for (const [name, font] of publicFonts) await writeFile(path.join(assets, name), font);
   await copyFile(new URL('OFL.txt', upstream), path.join(assets, 'OFL.txt'));
   await writeJson(path.join(assets, 'owner.json'), { version: 2, revision, owner });
   const digits = source.ownerPhone.replace(/\D/g, '');

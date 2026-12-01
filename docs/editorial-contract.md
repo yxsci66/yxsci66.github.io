@@ -46,6 +46,10 @@ Serialize the whole publication transaction with one concurrency group, queue:ma
 
 Public main PR/push validates fixture builds only; root CMS rebuild action applies public code changes to existing published snapshots. Avoid exposing private source refs/content in public log messages. Actions credentials only in private secrets. Never upload workspaces or private plaintext screenshots as public artifacts.
 
+### Resume publication
+
+When a published resume is present, the build reads the filtered document and its revision from `resume.json`. The public route and the locked owner route render that document. The matching `public/resume-assets/owner.json` contains a revision-bound AES-GCM envelope. The envelope stores the owner's name and phone and, when hidden blocks change the document, the full resume and its PDF font subsets. The separately served PDF fonts cover the filtered export. The browser decrypts the owner data locally and clears the full preview on relock or page exit. See [the resume guide](resume.md) for the rebuild and verification steps.
+
 ## Acceptance
 
 Preserve five original articles, dates and old routes. Tests cover manual save vs publish, independent drafts, stale/repeated/queued requests, failure reconciliation, immutable media, restore preserving access, crypto roundtrip/wrong password/tampering/rotation, all four visibility modes and zero public posts, unique private canary data absent from every public file/index/meta/artifact, attachment validation, safe HTML, mobile unlock/relock, long-content control actions, and giscus disabled for every nonpublic mode. No real public test comments. Hosted CMS acceptance needs the owner's GitHub App authorization and cross-device save verification. No paid services or billing changes.

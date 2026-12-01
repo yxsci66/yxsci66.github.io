@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { PDFDocument, PDFName, PDFDict, PDFString } from 'pdf-lib';
+import { decodePDFRawStream, PDFDocument, PDFName, PDFDict, PDFRawStream, PDFString } from 'pdf-lib';
 
 const key = process.env.HARLEN_RESUME_TEST_KEY;
 const phone = '199-0000-0000';
@@ -58,6 +58,7 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
     await expect(page.getByRole('status')).toContainText('无法解锁');
     await expect(input).toHaveValue('');
     await expect(page.getByRole('button', { name: '下载 PDF', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('switch', { name: '隐藏内容块', exact: true })).toHaveCount(0);
     expect(await page.content()).not.toContain(phone);
 
     await input.fill(key!);
@@ -106,5 +107,63 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
     await expect(page.getByRole('button', { name: '下载 PDF', exact: true })).toHaveCount(0);
     expect(await page.content()).not.toContain(phone);
     await expect(input).toHaveValue('');
+  });
+
+  test('hidden-block switch defaults to hiding and controls the preview and PDF export', async ({ page }) => {
+    test.setTimeout(90000);
+    await page.goto('/resume/owner/');
+    const hide = page.getByRole('switch', { name: '隐藏内容块', exact: true });
+    const hiddenProject = page.getByRole('heading', { name: 'HiddenProjectCanary', exact: true });
+    const hiddenEntry = page.getByRole('link', { name: 'HiddenEntryCanary', exact: true });
+    const input = page.getByLabel('导出密钥');
+    const unlock = page.getByRole('button', { name: '解锁', exact: true });
+    await expect(hide).toHaveCount(0);
+    await input.fill(key!);
+    await unlock.click();
+    await expect(hide).toBeChecked({ timeout: 5000 });
+    await expect(hiddenProject).toHaveCount(0);
+    await expect(hiddenEntry).toHaveCount(0);
+
+    await hide.click();
+    await expect(hide).not.toBeChecked();
+    await expect(hiddenProject).toBeVisible();
+    await expect(hiddenEntry).toBeVisible();
+    await expect(page.getByText('龘字仅用于全文导出验收。')).toBeVisible();
+    await expect(page.getByText('可见相邻条目。')).toBeVisible();
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: '下载 PDF', exact: true }).click(),
+    ]);
+    const pdf = await PDFDocument.load(await readFile((await download.path())!));
+    const links = pdf.getPages().flatMap((pdfPage) => (pdfPage.node.Annots()?.asArray() ?? []).map((entry) =>
+      pdf.context.lookup(entry, PDFDict).lookup(PDFName.of('A'), PDFDict).lookup(PDFName.of('URI'), PDFString).decodeText()));
+    expect(links).toEqual(expect.arrayContaining([
+      'https://example.test/resume/', 'https://example.test/hidden-resume-entry', 'https://example.test/hidden-resume-project',
+    ]));
+    const unicodeMaps = pdf.getPages().flatMap((pdfPage) => {
+      const fonts = pdfPage.node.Resources()!.lookup(PDFName.of('Font'), PDFDict);
+      return fonts.keys().map((name) => {
+        const font = fonts.lookup(name, PDFDict);
+        const unicodeMap = font.lookup(PDFName.of('ToUnicode'));
+        if (!(unicodeMap instanceof PDFRawStream)) throw new Error('Missing PDF Unicode map');
+        return new TextDecoder().decode(decodePDFRawStream(unicodeMap).decode());
+      });
+    });
+    expect(unicodeMaps.join('\n')).toMatch(/<9f98>/i);
+
+    await hide.click();
+    await expect(hide).toBeChecked();
+    await expect(hiddenProject).toHaveCount(0);
+    await expect(hiddenEntry).toHaveCount(0);
+    await hide.click();
+    await expect(hiddenProject).toBeVisible();
+    await page.getByRole('button', { name: '重新锁定', exact: true }).click();
+    await expect(hide).toHaveCount(0);
+    await expect(hiddenProject).toHaveCount(0);
+    await expect(hiddenEntry).toHaveCount(0);
+    await input.fill(key!);
+    await unlock.click();
+    await expect(hide).toBeChecked();
+    await expect(hiddenProject).toHaveCount(0);
   });
 });
