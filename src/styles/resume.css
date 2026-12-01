@@ -13,7 +13,7 @@
 .resume-section { margin-top:1.6rem; }
 .resume-section h2 { font-family:var(--sans); font-size:17px; color:var(--resume-accent,#426b59); border-bottom:1px solid var(--resume-line,#d9dfd8); padding-bottom:.4rem; margin-bottom:1rem; }
 .resume-company { display:flex; justify-content:space-between; align-items:baseline; gap:.5rem 1rem; flex-wrap:wrap; font-size:14px; margin:1.2rem 0 .5rem; }
-.resume-company time { font-size:12px; font-weight:400; color:var(--resume-muted,#65716a); white-space:nowrap; }
+.resume-company time { margin-inline-start:auto; text-align:end; font-size:12px; font-weight:400; color:var(--resume-muted,#65716a); white-space:nowrap; }
 .resume-section h4 { font-size:14px; margin:.75rem 0 .5rem; }
 .resume-section p { margin:.65rem 0; }
 .resume-section ul { margin:.5rem 0 1rem; padding-left:1.2rem; }
