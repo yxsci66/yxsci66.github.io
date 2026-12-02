@@ -70,3 +70,19 @@ test('404 stays out of search indexes and offers a working route home', async ({
   await page.getByRole('link', { name: '回到首页 →', exact: true }).click();
   await expect(page.getByRole('heading', { name: "Harlan's World", exact: true })).toBeVisible();
 });
+
+test('technical writing is easy to find on desktop and mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/');
+  const engineering = page.getByRole('heading', { name: '技术与工程', exact: true });
+  const personal = page.getByRole('heading', { name: '生活随笔', exact: true });
+  await expect(engineering).toBeVisible();
+  await expect(personal).toBeVisible();
+  expect(await engineering.evaluate((el) => el.getBoundingClientRect().top)).toBeLessThan(await personal.evaluate((el) => el.getBoundingClientRect().top));
+  await page.getByRole('link', { name: /全部技术文章/ }).click();
+  await expect(page.getByRole('heading', { name: '技术与工程', exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.goto('/blog/');
+  await expect(page.getByRole('heading', { name: '技术与工程', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '生活随笔', exact: true })).toBeVisible();
+});
