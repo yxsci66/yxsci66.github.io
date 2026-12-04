@@ -5,7 +5,7 @@ import ProjectList from '../components/ProjectList.astro';
 import { getPosts } from '../lib/posts';
 import { featuredFirst, selectEngineeringPosts } from '../lib/taxonomy';
 const posts = await getPosts();
-const technical = featuredFirst(selectEngineeringPosts(posts)).slice(0, 3);
+const technical = selectEngineeringPosts(posts).slice(0, 3);
 const personal = featuredFirst(posts.filter(p => p.data.category !== 'engineering')).slice(0, 3);
 ---
 <Base>
