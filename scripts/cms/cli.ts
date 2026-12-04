@@ -4,7 +4,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createSnapshot, parseArticle, preparePublished, requireValue } from './content.ts';
 import type { PublishedInput } from './content.ts';
-import { git, listPrivateMediaHashes, loadSnapshot, persistCheckpoint, readLedger, refreshCheckout, scanSources, storeSnapshot, syncIndexes, writeJson } from './repository.ts';
+import { git, listPrivateMediaHashes, loadEstablishedSlugs, loadSnapshot, persistCheckpoint, readLedger, refreshCheckout, scanSources, storeSnapshot, syncIndexes, writeJson } from './repository.ts';
 import { reconcilePending, runTransaction } from './transaction.ts';
 import type { Candidate, SavedSource } from './transaction.ts';
 import { PublicPublisher, buildSite } from './github.ts';
@@ -85,9 +85,11 @@ if (command === 'prepare') {
       const metadata = parseArticle(source.raw, false).metadata;
       saved = { sourceRevision: source.sourceRevision, visibility: metadata.visibility as SavedSource['visibility'] };
       if (request.operation === 'publish') {
-        const firstSnapshot = state.articles[source.id]?.history[0];
-        const established = firstSnapshot ? await loadSnapshot(privateRoot, source.id, firstSnapshot) : undefined;
-        const snapshot = await createSnapshot(source.raw, privateRoot, established);
+        const establishedSlugs = await loadEstablishedSlugs(privateRoot, state);
+        const slug = establishedSlugs.get(source.id);
+        const established = slug ? { article: { id: source.id, slug } } : undefined;
+        establishedSlugs.delete(source.id);
+        const snapshot = await createSnapshot(source.raw, privateRoot, established, new Set(establishedSlugs.values()));
         await storeSnapshot(privateRoot, snapshot);
         saved.snapshot = snapshot.hash;
       }

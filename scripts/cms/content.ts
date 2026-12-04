@@ -3,6 +3,7 @@ import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import matter from 'gray-matter';
 import { marked } from 'marked';
+import { pinyin } from 'pinyin-pro';
 import sanitizeHtml from 'sanitize-html';
 import { encryptProtectedArticle } from '../../src/lib/protected-crypto.ts';
 import type { ProtectedArticle, ProtectedAsset } from '../../src/lib/protected-crypto.ts';
@@ -34,14 +35,44 @@ export async function readSafe(root: string, relative: string): Promise<Buffer> 
   requireValue((await lstat(full)).isFile(), 'Media must be a regular file');
   return readFile(full);
 }
-export function parseArticle(raw: string, validate = true): ArticleSource {
+interface SlugOptions {
+  establishedSlug?: string;
+  reservedSlugs?: ReadonlySet<string>;
+}
+
+export function resolveArticleSlug(id: string, title: unknown, input: unknown, options: SlugOptions = {}): string {
+  const { establishedSlug, reservedSlugs } = options;
+  const blank = input == null || (typeof input === 'string' && !input.trim());
+  if (establishedSlug) {
+    requireValue(blank || input === establishedSlug, 'Published article identity and slug are immutable');
+    return establishedSlug;
+  }
+  if (!blank) {
+    requireValue(typeof input === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(input), 'Invalid stable slug');
+    requireValue(!reservedSlugs?.has(input), 'Article slug is already in use');
+    return input;
+  }
+  requireValue(typeof title === 'string' && title.trim(), 'Missing title');
+  const romanized = title.replace(/\p{Script=Han}+/gu, text => ' ' + pinyin(text, { toneType: 'none' }) + ' ');
+  const base = romanized.normalize('NFKD').toLowerCase().replace(/\p{M}/gu, '')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 72).replace(/-+$/, '') || 'article-' + id;
+  if (!reservedSlugs?.has(base)) return base;
+
+  const candidate = base + '-' + id.slice(0, 8);
+  if (!reservedSlugs.has(candidate)) return candidate;
+  for (let suffix = 2; ; suffix++) {
+    const numbered = candidate + '-' + suffix;
+    if (!reservedSlugs.has(numbered)) return numbered;
+  }
+}
+
+export function parseArticle(raw: string, validate = true, slugOptions?: SlugOptions): ArticleSource {
   const parsed = matter(raw);
-  const meta = parsed.data;
+  const meta = { ...parsed.data };
   if (meta.tags === undefined || meta.tags === null) meta.tags = [];
   const id = String(meta.articleId ?? '');
   requireValue(UUID.test(id), 'Invalid article ID');
   if (validate) {
-    requireValue(typeof meta.slug === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(meta.slug), 'Invalid stable slug');
     for (const field of ['title', 'description']) requireValue(typeof meta[field] === 'string' && meta[field].trim().length > 0, `Missing ${field}`);
     requireValue(!Number.isNaN(Date.parse(String(meta.pubDate))), 'Invalid publication date');
     requireValue(['public', 'unlisted', 'password', 'private'].includes(String(meta.visibility)), 'Invalid visibility');
@@ -49,6 +80,7 @@ export function parseArticle(raw: string, validate = true): ArticleSource {
     requireValue(Array.isArray(meta.tags) && meta.tags.every((tag: unknown) => typeof tag === 'string'), 'Invalid tags');
     requireValue(typeof meta.commentsEnabled === 'boolean', 'Missing comment preference');
     requireValue(parsed.content.trim().length > 0, 'Article body is empty');
+    meta.slug = resolveArticleSlug(id, meta.title, meta.slug, slugOptions);
   }
   return { id, slug: String(meta.slug ?? ''), metadata: meta, body: parsed.content };
 }
@@ -116,9 +148,14 @@ function validateMedia(bytes: Buffer, mime: string): void {
     : mime === 'application/zip' ? head[0] === 80 && head[1] === 75 && [3,5,7].includes(head[2]) : false;
   requireValue(valid, 'Media signature does not match its extension');
 }
-export async function createSnapshot(raw: string, privateRoot: string, established?: Snapshot): Promise<Snapshot> {
-  const article = parseArticle(raw);
-  if (established) requireValue(established.article.id === article.id && established.article.slug === article.slug, 'Published article identity and slug are immutable');
+export async function createSnapshot(
+  raw: string,
+  privateRoot: string,
+  established?: { article: Pick<ArticleSource, 'id' | 'slug'> },
+  reservedSlugs?: ReadonlySet<string>,
+): Promise<Snapshot> {
+  const article = parseArticle(raw, true, { establishedSlug: established?.article.slug, reservedSlugs });
+  if (established) requireValue(established.article.id === article.id, 'Published article identity and slug are immutable');
   const media: Snapshot['media'] = [];
   let total = 0;
   for (const url of mediaReferences(article.body, article.metadata.visibility === 'password' ? 'protected' : 'public')) {

@@ -94,3 +94,18 @@ test('export audit media inventory permits a repository without any remaining me
   const root = await mkdtemp(path.join(os.tmpdir(), 'cms-empty-'));
   assert.deepEqual(await repository.listPrivateMediaHashes(root), []);
 });
+
+test('new articles get a title-based slug and retain it after publication', async () => {
+  assert.ok(cms);
+  const root = await fixture();
+  const draft = raw().replace('slug: old-slug\n', '').replace('Original title', '你有志向吗？');
+  const first = await cms.createSnapshot(draft, root);
+  assert.equal(first.article.slug, 'ni-you-zhi-xiang-ma');
+  assert.equal(first.article.metadata.slug, first.article.slug);
+  const renamedDraft = draft.replace('你有志向吗？', 'New title');
+  assert.equal((await cms.createSnapshot(renamedDraft, root, first)).article.slug, first.article.slug);
+  const collision = await cms.createSnapshot(draft, root, undefined, new Set([first.article.slug]));
+  assert.match(collision.article.slug, /^ni-you-zhi-xiang-ma-[a-z0-9-]+$/);
+  await assert.rejects(() => cms.createSnapshot(draft.replace('title:', 'slug: restart\ntitle:'), root, first), /immutable/);
+  await assert.rejects(() => cms.createSnapshot(raw(), root, undefined, new Set(['old-slug'])), /already in use/);
+});

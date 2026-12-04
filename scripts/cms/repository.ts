@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, readFile, readdir, writeFile, rename } from 'node:fs/promises';
 import path from 'node:path';
-import { articleMediaPaths, digest, parseArticle, readSafe, requireValue, UUID } from './content.ts';
+import { articleMediaPaths, digest, parseArticle, readSafe, requireValue, resolveArticleSlug, UUID } from './content.ts';
 import type { Snapshot } from './content.ts';
 import type { Ledger } from './transaction.ts';
 
@@ -94,11 +94,27 @@ export async function listPrivateMediaHashes(root: string): Promise<string[]> {
   await walk('media');
   return hashes;
 }
+export async function loadEstablishedSlugs(root: string, state: Ledger): Promise<Map<string, string>> {
+  const slugs = new Map<string, string>();
+  for (const [id, article] of Object.entries(state.articles)) {
+    if (article.history[0]) slugs.set(id, (await loadSnapshot(root, id, article.history[0])).article.slug);
+  }
+  return slugs;
+}
+
 export async function syncIndexes(root: string, state: Ledger, authoritative = true): Promise<void> {
+  const establishedSlugs = await loadEstablishedSlugs(root, state);
+  const reservedSlugs = new Set(establishedSlugs.values());
   for (const source of await scanSources(root, authoritative)) {
     const live = state.articles[source.id];
+    let slug = establishedSlugs.get(source.id);
+    if (slug === undefined) {
+      const { metadata } = parseArticle(source.raw, false);
+      try { slug = resolveArticleSlug(source.id, metadata.title, metadata.slug, { reservedSlugs }); }
+      catch { slug = ''; }
+    }
     await writeJson(path.join(root, 'manage', `${source.id}.json`), {
-      articleId: source.id, title: source.title.slice(0, 500), sourceBlob: source.sourceBlob, sourceRevision: source.sourceRevision,
+      articleId: source.id, title: source.title.slice(0, 500), slug, sourceBlob: source.sourceBlob, sourceRevision: source.sourceRevision,
       sequence: live?.sequence ?? 0, online: Boolean(live?.snapshot), publishedVisibility: live?.visibility ?? 'private',
       currentSnapshot: live?.snapshot ?? '', snapshots: (live?.history ?? []).slice(-20), onlineReleaseSha: state.onlineReleaseSha ?? '',
       pending: state.pending?.candidate.articles[source.id]?.sequence !== undefined,
