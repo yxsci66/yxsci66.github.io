@@ -19,7 +19,8 @@ async function scan(root: string, forbidden: string[] = [], forbiddenHashes: str
       check(!info.isSymbolicLink());
       if (info.isDirectory()) { await walk(item); continue; }
       const searchAsset = /^pagefind\/(?:[a-zA-Z0-9_.-]+\/)*[a-zA-Z0-9_.-]+\.(?:pf_meta|pf_fragment|pf_index|pagefind)$/.test(item);
-      check(info.isFile() && info.nlink === 1 && info.size <= 64 * 1024 * 1024 && (allowedExtensions.has(path.extname(item).toLowerCase()) || searchAsset));
+      const videoAsset = item.startsWith('media/') && path.extname(item).toLowerCase() === '.mp4';
+      check(info.isFile() && info.nlink === 1 && info.size <= 64 * 1024 * 1024 && (allowedExtensions.has(path.extname(item).toLowerCase()) || searchAsset || videoAsset));
       if (item === MANIFEST) continue;
       total += info.size;
       check(total <= 512 * 1024 * 1024 && Object.keys(files).length < 10000);

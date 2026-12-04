@@ -42,6 +42,23 @@ test('protected metadata and all media become encrypted assets and scripts are r
   assert.deepEqual(await readdir(path.join(output, 'posts')), []);
 });
 
+test('public MP4 embeds pin their sources and posters, while protected articles reject MP4 attachments', async () => {
+  assert.ok(cms);
+  const root = await fixture();
+  const video = Buffer.from('00000018667479706d703432000000006d70343269736f6d', 'hex');
+  const poster = Buffer.from('89504e470d0a1a0a', 'hex');
+  await writeFile(path.join(root, 'media', 'demo.mp4'), video);
+  await writeFile(path.join(root, 'media', 'poster.png'), poster);
+  const snapshot = await cms.createSnapshot(raw('public', '<video poster="/media/poster.png"><source src="/media/demo.mp4"></video>'), root);
+  const output = path.join(root, 'output');
+  await cms.preparePublished([{ snapshot, visibility: 'public' }], output);
+  assert.deepEqual(await readFile(path.join(output, 'public', 'media', 'demo.mp4')), video);
+  assert.deepEqual(await readFile(path.join(output, 'public', 'media', 'poster.png')), poster);
+  await assert.rejects(() => cms.createSnapshot(raw('password', '[video](/media/demo.mp4)'), root), /Unsupported protected attachment/);
+  await writeFile(path.join(root, 'media', 'demo.mp4'), '<html>');
+  await assert.rejects(() => cms.createSnapshot(raw('public', '<video src="/media/demo.mp4"></video>'), root), /Media signature/);
+});
+
 test('protected export rejects missing/external media, executable attachments and public shared bytes', async () => {
   assert.ok(cms);
   const root = await fixture();

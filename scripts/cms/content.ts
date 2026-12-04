@@ -14,7 +14,7 @@ export interface PublishedInput { snapshot: Snapshot; visibility: Visibility; pa
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export const digest = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
 export function requireValue(condition: unknown, message: string): asserts condition { if (!condition) throw new Error(message); }
-const mimeTypes: Record<string, string> = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.pdf': 'application/pdf', '.txt': 'text/plain', '.zip': 'application/zip' };
+const mimeTypes: Record<string, string> = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.pdf': 'application/pdf', '.txt': 'text/plain', '.zip': 'application/zip', '.mp4': 'video/mp4' };
 export function safeRelative(value: string): string {
   requireValue(typeof value === 'string' && value.length > 0 && !/[\\\x00-\x1f?#%:]/.test(value), 'Invalid relative path');
   requireValue(!value.startsWith('/') && !value.split('/').some((part) => !part || part === '.' || part === '..' || part.startsWith('.')), 'Unsafe path');
@@ -66,6 +66,7 @@ function mediaReferences(body: string, protectedMode: boolean): string[] {
     if (/^(?:https?:|data:|\/\/)/i.test(url)) { requireValue(!protectedMode, 'External protected media is forbidden'); return; }
     requireValue(!/[?#%]/.test(url) && (url.startsWith('/media/') || url.startsWith('/images/')), 'Media must use a private media path');
     requireValue(Boolean(mimeTypes[extension]), 'Unsupported media type');
+    requireValue(!(protectedMode && extension === '.mp4'), 'Unsupported protected attachment');
     safeRelative(url.slice(1));
     urls.add(url);
   };
@@ -75,6 +76,11 @@ function mediaReferences(body: string, protectedMode: boolean): string[] {
     transformTags: { '*': (tagName, attribs) => {
       if (['video', 'audio', 'source', 'iframe', 'object', 'embed'].includes(tagName) && protectedMode) throw new Error('Unsupported protected embed');
       if (tagName === 'img') observe(attribs.src, true);
+      if (tagName === 'video') {
+        observe(attribs.src, false);
+        observe(attribs.poster, true);
+      }
+      if (tagName === 'source') observe(attribs.src, false);
       if (tagName === 'img' && attribs.srcset && protectedMode) throw new Error('Protected srcset is not supported');
       if (tagName === 'a') observe(attribs.href, false);
       return { tagName, attribs };
@@ -91,6 +97,7 @@ function validateMedia(bytes: Buffer, mime: string): void {
     : mime === 'image/gif' ? /^GIF8[79]a/.test(head.toString())
     : mime === 'image/webp' ? head.subarray(0, 4).toString() === 'RIFF' && head.subarray(8, 12).toString() === 'WEBP'
     : mime === 'application/pdf' ? head.subarray(0, 5).toString() === '%PDF-'
+    : mime === 'video/mp4' ? head.subarray(4, 8).toString() === 'ftyp' && bytes.length >= 16 && bytes.readUInt32BE(0) >= 16 && bytes.readUInt32BE(0) <= bytes.length
     : mime === 'application/zip' ? head[0] === 80 && head[1] === 75 && [3,5,7].includes(head[2]) : false;
   requireValue(valid, 'Media signature does not match its extension');
 }
