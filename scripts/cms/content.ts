@@ -52,7 +52,9 @@ export function parseArticle(raw: string, validate = true): ArticleSource {
   }
   return { id, slug: String(meta.slug ?? ''), metadata: meta, body: parsed.content };
 }
-function mediaReferences(body: string, protectedMode: boolean): string[] {
+function mediaReferences(body: string, mode: 'draft' | 'public' | 'protected'): string[] {
+  const protectedMode = mode === 'protected';
+  const strict = mode !== 'draft';
   const urls = new Set<string>();
   const observe = (url: string | undefined, isImage: boolean) => {
     if (!url) return;
@@ -64,10 +66,14 @@ function mediaReferences(body: string, protectedMode: boolean): string[] {
       return;
     }
     if (/^(?:https?:|data:|\/\/)/i.test(url)) { requireValue(!protectedMode, 'External protected media is forbidden'); return; }
-    requireValue(!/[?#%]/.test(url) && (url.startsWith('/media/') || url.startsWith('/images/')), 'Media must use a private media path');
-    requireValue(Boolean(mimeTypes[extension]), 'Unsupported media type');
+    const local = !/[?#%]/.test(url) && (url.startsWith('/media/') || url.startsWith('/images/'));
+    const supported = Boolean(mimeTypes[extension]);
+    if (!strict && (!local || !supported)) return;
+    requireValue(local, 'Media must use a private media path');
+    requireValue(supported, 'Unsupported media type');
     requireValue(!(protectedMode && extension === '.mp4'), 'Unsupported protected attachment');
-    safeRelative(url.slice(1));
+    try { safeRelative(url.slice(1)); }
+    catch (error) { if (strict) throw error; return; }
     urls.add(url);
   };
   marked.walkTokens(marked.lexer(body), (token) => { if (token.type === 'image' || token.type === 'link') observe(token.href as string, token.type === 'image'); });
@@ -89,6 +95,15 @@ function mediaReferences(body: string, protectedMode: boolean): string[] {
   });
   return [...urls].sort();
 }
+function mediaSourcePath(url: string): string {
+  return url.startsWith('/images/') ? 'media/legacy' + url : url.slice(1);
+}
+
+export function articleMediaPaths(body: string): string[] {
+  // Drafts can contain incomplete links. Publication still applies the strict media rules.
+  return [...new Set(mediaReferences(body, 'draft').map(mediaSourcePath))].sort();
+}
+
 function validateMedia(bytes: Buffer, mime: string): void {
   const head = bytes.subarray(0, 12);
   const valid = mime === 'text/plain' ? !bytes.includes(0) && !/^\s*(?:<!doctype\s+html|<html|<script)/i.test(bytes.toString('utf8'))
@@ -106,8 +121,8 @@ export async function createSnapshot(raw: string, privateRoot: string, establish
   if (established) requireValue(established.article.id === article.id && established.article.slug === article.slug, 'Published article identity and slug are immutable');
   const media: Snapshot['media'] = [];
   let total = 0;
-  for (const url of mediaReferences(article.body, article.metadata.visibility === 'password')) {
-    const local = url.startsWith('/images/') ? `media/legacy${url}` : url.slice(1);
+  for (const url of mediaReferences(article.body, article.metadata.visibility === 'password' ? 'protected' : 'public')) {
+    const local = mediaSourcePath(url);
     const bytes = await readSafe(privateRoot, local);
     total += bytes.length;
     requireValue(total <= (article.metadata.visibility === 'password' ? 10 : 50) * 1024 * 1024, 'Referenced media exceeds limit');
@@ -121,7 +136,7 @@ export async function createSnapshot(raw: string, privateRoot: string, establish
 export function renderProtected(snapshot: Snapshot): ProtectedArticle {
   const { article } = snapshot;
   // Restore retains current visibility; never rely on the historical snapshot's visibility policy.
-  const references = mediaReferences(article.body, true);
+  const references = mediaReferences(article.body, 'protected');
   for (const url of references) requireValue(snapshot.media.some((media) => media.url === url), 'Protected attachment is not pinned in the snapshot');
   const assets: ProtectedAsset[] = [];
   const byUrl = new Map<string, string>();

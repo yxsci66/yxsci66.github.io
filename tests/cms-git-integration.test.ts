@@ -4,8 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { emptyState } from '../scripts/cms/transaction.ts';
-import { persistCheckpoint, writeJson } from '../scripts/cms/repository.ts';
+import { emptyState, runTransaction } from '../scripts/cms/transaction.ts';
+import { persistCheckpoint, scanSources, writeJson } from '../scripts/cms/repository.ts';
 
 test('real Git checkpoint preserves a CMS save advancing private main during deployment', { skip: process.env.HARLEN_GIT_INTEGRATION !== '1' && !process.env.CI }, async () => {
   // Every repository and commit in this test is an isolated disposable fixture, never a project remote.
@@ -37,4 +37,61 @@ test('real Git checkpoint preserves a CMS save advancing private main during dep
   assert.equal(JSON.parse(await readFile(path.join(publisher,'manage',`${id}.json`),'utf8')).title, 'NEW SAVED DRAFT');
   const remoteState = run(root,['--git-dir',path.join(root,'remote.git'),'show','main:ledger/state.json']);
   assert.equal(JSON.parse(remoteState).requests['completed-request'], 'completed');
+});
+
+test('editorial source precondition follows the article and its referenced media', async () => {
+  const parent = fileURLToPath(new URL('../.cache/', import.meta.url));
+  await mkdir(parent, { recursive: true });
+  const root = await mkdtemp(path.join(parent, 'cms-revision-test-'));
+  const run = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', ...args], { cwd: root, stdio: 'pipe' });
+  const commit = () => { run('add', '.'); run('commit', '-qm', 'Save fixture'); };
+  const id = '2438a7ae-9da9-4ef8-bd93-71fc641f112b';
+  const otherId = '3438a7ae-9da9-4ef8-bd93-71fc641f112b';
+  await mkdir(path.join(root, 'posts'));
+  await mkdir(path.join(root, 'media', 'legacy', 'images'), { recursive: true });
+  const post = (articleId: string, body: string) => writeFile(path.join(root, 'posts', articleId + '.md'), '---\narticleId: ' + articleId + '\ntitle: Fixture\nvisibility: public\n---\n' + body);
+  const body = '[Download](</media/current note.txt>)\n<img src="/images/legacy.png">\n<video poster="/media/poster.png"><source src="/media/demo.mp4"></video>';
+  await post(id, body);
+  await post(otherId, '[Unrelated](/media/other.txt)\n![](invalid-local-reference)');
+  const current = path.join(root, 'media', 'current note.txt');
+  const legacy = path.join(root, 'media', 'legacy', 'images', 'legacy.png');
+  const video = path.join(root, 'media', 'demo.mp4');
+  await writeFile(current, 'original');
+  await writeFile(legacy, 'legacy');
+  await writeFile(video, 'original video');
+  await writeFile(path.join(root, 'media', 'poster.png'), 'poster');
+  run('init', '-q');
+  commit();
+  const revisions = async () => new Map((await scanSources(root)).map(source => [source.id, source.sourceRevision]));
+  const initial = await revisions();
+
+  await writeFile(path.join(root, 'media', 'other.txt'), 'unrelated upload');
+  commit();
+  const uploaded = await revisions();
+  assert.equal(uploaded.get(id), initial.get(id));
+  assert.notEqual(uploaded.get(otherId), initial.get(otherId));
+
+  const state = emptyState();
+  const request = { requestId: 'fixture', operation: 'publish', articleId: id, expectedSequence: 0, expectedSource: initial.get(id) } as const;
+  const hooks = { persist: async () => {}, createRelease: async () => 'a'.repeat(40), deploy: async () => 'success' as const };
+  await runTransaction(state, request, { sourceRevision: uploaded.get(id)!, visibility: 'public', snapshot: 'fixture' }, hooks);
+  assert.equal(state.requests.fixture, 'completed');
+
+  for (const file of [current, legacy, video]) {
+    const before = (await revisions()).get(id)!;
+    await writeFile(file, 'changed');
+    commit();
+    const after = (await revisions()).get(id)!;
+    assert.notEqual(after, before);
+    await assert.rejects(runTransaction(emptyState(), { ...request, expectedSource: before }, { sourceRevision: after, visibility: 'public', snapshot: 'fixture' }, hooks), /Stale source precondition/);
+  }
+
+  const beforeRemoval = (await revisions()).get(id);
+  run('rm', '-q', 'media/current note.txt');
+  commit();
+  const removed = await revisions();
+  assert.notEqual(removed.get(id), beforeRemoval);
+  await post(id, body + '\nUpdated article text');
+  commit();
+  assert.notEqual((await revisions()).get(id), removed.get(id));
 });

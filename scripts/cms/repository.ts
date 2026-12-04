@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, readFile, readdir, writeFile, rename } from 'node:fs/promises';
 import path from 'node:path';
-import { digest, parseArticle, readSafe, requireValue, UUID } from './content.ts';
+import { articleMediaPaths, digest, parseArticle, readSafe, requireValue, UUID } from './content.ts';
 import type { Snapshot } from './content.ts';
 import type { Ledger } from './transaction.ts';
 
@@ -47,12 +47,22 @@ export async function loadSnapshot(root: string, id: string, hash: string): Prom
 }
 export interface SourceRecord { id: string; raw: string; sourceBlob: string; sourceRevision: string; title: string }
 export async function scanSources(root: string, authoritative = true): Promise<SourceRecord[]> {
-  const mediaRevision = authoritative ? (() => {
-    const entry = git(root, ['ls-tree','HEAD','--','media']);
-    if (!entry) return digest('empty-media');
-    requireValue(/^040000 tree [0-9a-f]{40}\tmedia$/.test(entry), 'Media root must be a tracked directory');
-    return entry.split(' ')[2].split('\t')[0];
-  })() : digest('seed');
+  const mediaEntries = new Map<string, string>();
+  if (authoritative) {
+    // NUL-delimited tree entries preserve exact path names, including spaces and Unicode.
+    const tree = git(root, ['ls-tree', '-rtz', '--full-tree', 'HEAD', '--', 'media']);
+    for (const entry of tree.split('\0').filter(Boolean)) {
+      const separator = entry.indexOf('\t');
+      requireValue(separator > 0, 'Invalid media tree entry');
+      const relative = entry.slice(separator + 1);
+      const identity = entry.slice(0, separator);
+      if (relative === 'media') {
+        requireValue(/^040000 tree [0-9a-f]{40}$/.test(identity), 'Media root must be a tracked directory');
+      } else {
+        mediaEntries.set(relative, identity);
+      }
+    }
+  }
   const sources: SourceRecord[] = [];
   for (const file of (await readdir(path.join(root, 'posts'))).sort()) {
     requireValue(/^[0-9a-f-]{36}\.md$/.test(file), 'Posts must use immutable UUID filenames');
@@ -61,7 +71,11 @@ export async function scanSources(root: string, authoritative = true): Promise<S
     const article = parseArticle(raw, false);
     requireValue(file === `${article.id}.md` && !sources.some((record) => record.id === article.id), 'Duplicate or mismatched article identity');
     const sourceBlob = createHash('sha1').update(`blob ${Buffer.byteLength(raw)}\0`).update(raw).digest('hex');
-    sources.push({ id: article.id, raw, sourceBlob, sourceRevision: digest(`${sourceBlob}:${mediaRevision}`), title: String(article.metadata.title ?? '') });
+    const referencedMedia = authoritative
+      ? articleMediaPaths(article.body).map((relative) => [relative, mediaEntries.get(relative) ?? null])
+      : [];
+    const sourceRevision = digest(JSON.stringify([sourceBlob, referencedMedia]));
+    sources.push({ id: article.id, raw, sourceBlob, sourceRevision, title: String(article.metadata.title ?? '') });
   }
   return sources;
 }
