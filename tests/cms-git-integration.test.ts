@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { emptyState, runTransaction } from '../scripts/cms/transaction.ts';
-import { persistCheckpoint, scanSources, writeJson } from '../scripts/cms/repository.ts';
+import { persistCheckpoint, scanSources, syncIndexes, writeJson } from '../scripts/cms/repository.ts';
 
 test('real Git checkpoint preserves a CMS save advancing private main during deployment', { skip: process.env.HARLEN_GIT_INTEGRATION !== '1' && !process.env.CI }, async () => {
   // Every repository and commit in this test is an isolated disposable fixture, never a project remote.
@@ -100,4 +100,33 @@ test('editorial source precondition follows the article and its referenced media
   await post(id, body + '\nUpdated article text');
   commit();
   assert.notEqual((await revisions()).get(id), removed.get(id));
+});
+
+test('access records link only to deployed password articles', async () => {
+  const dir = fileURLToPath(new URL('../.cache/', import.meta.url));
+  await mkdir(dir, { recursive: true });
+  const root = await mkdtemp(path.join(dir, 'access-link-test-'));
+  const id = '2438a7ae-9da9-4ef8-bd93-71fc641f112b';
+  await writeJson(path.join(root, 'ledger', 'state.json'), emptyState());
+  await mkdir(path.join(root, 'posts'));
+  await writeFile(path.join(root, 'posts', id + '.md'), '---\narticleId: ' + id + '\ntitle: Fixture\nvisibility: password\n---\nBody');
+  const state = emptyState();
+  const article = { sequence: 1, snapshot: 'fixture-snapshot', visibility: 'password' as const, history: [] };
+  const accessPath = path.join(root, 'access', id + '.json');
+  const accessLink = async () => {
+    await syncIndexes(root, state, false);
+    return JSON.parse(await readFile(accessPath, 'utf8')).accessLink;
+  };
+
+  state.pending = { requestId: 'fixture', candidate: { articles: { [id]: article }, access: {} }, createdAt: '2026-12-05' };
+  assert.equal(await accessLink(), '');
+  delete state.pending;
+  state.articles[id] = article;
+  const url = 'https://yxsci66.github.io/locked/' + id + '/';
+  assert.equal(await accessLink(), '[' + url + '](' + url + ')');
+  state.articles[id].visibility = 'public';
+  assert.equal(await accessLink(), '');
+  state.articles[id].visibility = 'password';
+  state.articles[id].snapshot = null;
+  assert.equal(await accessLink(), '');
 });

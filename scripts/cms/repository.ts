@@ -5,6 +5,7 @@ import path from 'node:path';
 import { articleMediaPaths, digest, parseArticle, readSafe, requireValue, resolveArticleSlug, UUID } from './content.ts';
 import type { Snapshot } from './content.ts';
 import type { Ledger } from './transaction.ts';
+import { site } from '../../src/config/site.ts';
 
 export function git(root: string, args: string[], env = process.env): string {
   try { return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore','pipe','pipe'], env, maxBuffer: 80 * 1024 * 1024 }).trim(); }
@@ -119,7 +120,17 @@ export async function syncIndexes(root: string, state: Ledger, authoritative = t
       currentSnapshot: live?.snapshot ?? '', snapshots: (live?.history ?? []).slice(-20), onlineReleaseSha: state.onlineReleaseSha ?? '',
       pending: state.pending?.candidate.articles[source.id]?.sequence !== undefined,
     });
-    await writeJson(path.join(root, 'access', `${source.id}.json`), { articleId: source.id, title: source.title, frontendPassword: state.access[source.id] ?? '', online: Boolean(live?.snapshot), visibility: live?.visibility ?? 'private' });
+    const accessUrl = live?.snapshot && live.visibility === 'password'
+      ? new URL('/locked/' + source.id + '/', site.url).href
+      : '';
+    await writeJson(path.join(root, 'access', source.id + '.json'), {
+      articleId: source.id,
+      title: source.title,
+      accessLink: accessUrl ? '[' + accessUrl + '](' + accessUrl + ')' : '',
+      frontendPassword: state.access[source.id] ?? '',
+      online: Boolean(live?.snapshot),
+      visibility: live?.visibility ?? 'private',
+    });
   }
 }
 export async function persistCheckpoint(root: string, state: Ledger): Promise<void> {
