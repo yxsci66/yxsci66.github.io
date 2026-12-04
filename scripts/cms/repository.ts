@@ -135,7 +135,7 @@ export async function persistCheckpoint(root: string, state: Ledger): Promise<vo
     const remote = git(root, ['rev-parse','FETCH_HEAD']);
     const base = git(root, ['merge-base','HEAD',remote]);
     const concurrent = git(root, ['diff','--name-only',base,remote]).split('\n').filter(Boolean);
-    requireValue(concurrent.every((file) => /^(?:posts|media)\//.test(file) || file === '.pages.yml' || file === 'resume/resume.md'), 'Concurrent edits outside CMS source require manual reconciliation');
+    requireValue(concurrent.every((file) => /^(?:posts|media)\//.test(file) || /^taxonomy\/(?:categories|tags)\/[^/]+\.json$/.test(file) || file === '.pages.yml' || file === 'resume/resume.md'), 'Concurrent edits outside CMS source require manual reconciliation');
     if (git(root, ['rev-parse','HEAD']) !== remote) {
       try { git(root, ['-c','user.name=Harlan editorial','-c','user.email=editorial@users.noreply.github.com','rebase',remote]); }
       catch (error) { try { git(root, ['rebase','--abort']); } catch { /* No rebase may have started. */ } throw error; }

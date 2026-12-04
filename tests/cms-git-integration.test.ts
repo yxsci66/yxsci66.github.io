@@ -30,6 +30,7 @@ test('real Git checkpoint preserves a CMS save advancing private main during dep
   run(root,['clone',path.join(root,'remote.git'),'cms']);
   const cms = path.join(root,'cms');
   await writeFile(path.join(cms,'posts',`${id}.md`), `---\narticleId: ${id}\ntitle: NEW SAVED DRAFT\nvisibility: private\n---\nIndependent draft`);
+  await writeJson(path.join(cms, 'taxonomy', 'tags', 'new-tag.json'), { value: 'Fixture tag' });
   run(cms,['add','.']); run(cms,['commit','-m','Fixture CMS save']); run(cms,['push','origin','main']);
   state.requests['completed-request'] = 'completed';
   await persistCheckpoint(publisher,state);
@@ -39,6 +40,7 @@ test('real Git checkpoint preserves a CMS save advancing private main during dep
   assert.equal(savedIndex.slug, 'new-saved-draft');
   assert.equal(savedIndex.online, false);
   assert.equal(savedIndex.currentSnapshot, '');
+  assert.equal(JSON.parse(await readFile(path.join(publisher, 'taxonomy', 'tags', 'new-tag.json'), 'utf8')).value, 'Fixture tag');
   const remoteState = run(root,['--git-dir',path.join(root,'remote.git'),'show','main:ledger/state.json']);
   assert.equal(JSON.parse(remoteState).requests['completed-request'], 'completed');
 });
