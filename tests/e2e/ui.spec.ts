@@ -90,12 +90,15 @@ test('technical writing is easy to find on desktop and mobile', async ({ page })
   await expect(engineering).toBeVisible();
   await expect(personal).toBeVisible();
   expect(await engineering.evaluate((el) => el.getBoundingClientRect().top)).toBeLessThan(await personal.evaluate((el) => el.getBoundingClientRect().top));
-  const latestOnHome = await page.locator('section').filter({ has: engineering })
-    .locator('.post-list h2 a').evaluateAll(links => links.map(link => link.getAttribute('href')));
+  const engineeringPosts = page.locator('section').filter({ has: engineering }).locator('.post-list article');
+  await expect(engineeringPosts.first().getByText('精选', { exact: true })).toBeVisible();
+  await expect(engineeringPosts.first().getByRole('link', { name: 'formatting on vscode' })).toBeVisible();
+  const latestOnHome = await engineeringPosts.locator('h2 a').evaluateAll(links => links.map(link => link.getAttribute('href')));
   await page.getByRole('link', { name: /全部技术文章/ }).click();
   await expect(page.getByRole('heading', { name: '技术与工程', exact: true })).toBeVisible();
   const categoryLinks = await page.locator('.post-list h2 a').evaluateAll(links => links.map(link => link.getAttribute('href')));
-  expect(latestOnHome).toEqual(categoryLinks.slice(0, 3));
+  const featuredUrl = '/blog/formatting-on-vscode/';
+  expect(latestOnHome).toEqual([featuredUrl, ...categoryLinks.filter(link => link !== featuredUrl)].slice(0, 3));
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.goto('/blog/');
   await expect(page.getByRole('heading', { name: '技术与工程', exact: true })).toBeVisible();
