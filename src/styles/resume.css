@@ -9,7 +9,6 @@
 .resume-heading h1 span { display:block; font-size:17px; font-weight:500; letter-spacing:0; margin:.3rem 0; }
 .resume-contact { color:var(--resume-muted,#65716a); margin:.8rem 0 1.1rem; }
 .resume-document a { text-decoration:underline; text-underline-offset:3px; }
-.resume-intro { max-width:75ch; }
 .resume-section { margin-top:1.6rem; }
 .resume-section h2 { font-family:var(--sans); font-size:17px; color:var(--resume-accent,#426b59); border-bottom:1px solid var(--resume-line,#d9dfd8); padding-bottom:.4rem; margin-bottom:1rem; }
 .resume-company { display:flex; justify-content:space-between; align-items:baseline; gap:.5rem 1rem; flex-wrap:wrap; font-size:14px; margin:1.2rem 0 .5rem; }

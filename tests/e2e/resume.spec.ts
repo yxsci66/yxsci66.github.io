@@ -43,6 +43,10 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
     for (const width of [1280, 375]) {
       await page.setViewportSize({ width, height: 900 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      const intro = await page.locator('.resume-intro').boundingBox();
+      const workHeading = await page.getByRole('heading', { name: '工作经历', exact: true }).boundingBox();
+      expect(intro?.x).toBe(workHeading?.x);
+      expect(intro?.width).toBe(workHeading?.width);
     }
   });
 
