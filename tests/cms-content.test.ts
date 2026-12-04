@@ -52,8 +52,12 @@ test('public MP4 embeds pin their sources and posters, while protected articles 
   const snapshot = await cms.createSnapshot(raw('public', '<video poster="/media/poster.png"><source src="/media/demo.mp4"></video>'), root);
   const output = path.join(root, 'output');
   await cms.preparePublished([{ snapshot, visibility: 'public' }], output);
-  assert.deepEqual(await readFile(path.join(output, 'public', 'media', 'demo.mp4')), video);
-  assert.deepEqual(await readFile(path.join(output, 'public', 'media', 'poster.png')), poster);
+  const { copyPreparedAssets } = await import('../scripts/site-output.ts');
+  const dist = path.join(root, 'dist');
+  await mkdir(dist);
+  copyPreparedAssets(output, dist);
+  assert.deepEqual(await readFile(path.join(dist, 'media', 'demo.mp4')), video);
+  assert.deepEqual(await readFile(path.join(dist, 'media', 'poster.png')), poster);
   await assert.rejects(() => cms.createSnapshot(raw('password', '[video](/media/demo.mp4)'), root), /Unsupported protected attachment/);
   await writeFile(path.join(root, 'media', 'demo.mp4'), '<html>');
   await assert.rejects(() => cms.createSnapshot(raw('public', '<video src="/media/demo.mp4"></video>'), root), /Media signature/);
