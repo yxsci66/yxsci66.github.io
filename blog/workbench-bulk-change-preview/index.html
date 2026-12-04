@@ -8,8 +8,8 @@
 </nav>
 <p>我在工单板第 1 页勾了一张工单，翻到第 2 页又勾了一张。点开「批量操作」，弹窗只告诉我会更新 2 张。上一页选的是哪张？如果其中一张已经是「进行中」，点确认还会改它吗？要回答这两个问题，得先知道窗里那句「2 张」具体指什么。</p>
 <p>我用行为评审工作台跑了一次完整流程。先确认批量修改应该怎么表现，再让编码 Agent 改工单板，最后回到浏览器，用开发前定好的标准验收。下面的演示不到一分钟，画面里的工单都是合成数据。</p>
-<p><video controls playsinline preload="metadata" style="display:block;width:100%;height:auto;" src="https://yxsci66.github.io/behavior-review-sample/media/bulk-change-preview.mp4" poster="https://yxsci66.github.io/behavior-review-sample/media/bulk-change-preview-cover.png"></video></p>
-<p><a href="https://yxsci66.github.io/behavior-review-sample/media/bulk-change-preview.mp4">直接打开或下载演示视频</a></p>
+<p><video controls playsinline preload="metadata" style="display:block;width:100%;height:auto;" src="/media/bulk-change-preview.mp4" poster="/media/bulk-change-preview-cover.png"></video></p>
+<p><a href="/media/bulk-change-preview.mp4">直接打开或下载演示视频</a></p>
 <h2 id="开发前先定三条验收标准">开发前先定三条验收标准</h2>
 <p>我在工作台用 <code>gpt-5.4</code> 做了两轮需求对话，把“确认前看清会改什么”拆成可以当场操作的步骤。我逐条确认后冻结为 V1，再把清单交给编码 Agent。</p>
 <ol>
@@ -19,9 +19,9 @@
 </ol>
 <h2 id="按同一份清单复验">按同一份清单复验</h2>
 <p>基线弹窗只显示选了 2 张。候选弹窗列出了第 1 页的 <code>WK-108</code> 和第 2 页的 <code>WK-100</code>，两条都是「待处理 → 进行中」。取消预览后，两张仍然勾选，状态也还是「待处理」。</p>
-<p><img src="https://yxsci66.github.io/behavior-review-sample/media/bulk-change-preview-cancel.png" alt="取消预览后，跨页选中的两张工单仍保留选择，原状态保持为待处理"></p>
+<p><img src="/media/bulk-change-preview-cancel.png" alt="取消预览后，跨页选中的两张工单仍保留选择，原状态保持为待处理"></p>
 <p>我又在确认场景加选了已经是「进行中」的 <code>WK-107</code>，预览把它标为「无需变更」。确认后刷新，<code>WK-108</code> 和 <code>WK-100</code> 保存为「进行中」，<code>WK-107</code> 保持原样。</p>
-<p><img src="https://yxsci66.github.io/behavior-review-sample/media/bulk-change-preview-saved.png" alt="确认更新并刷新后，实际需要更新的两张工单保留新状态"></p>
+<p><img src="/media/bulk-change-preview-saved.png" alt="确认更新并刷新后，实际需要更新的两张工单保留新状态"></p>
 <p>这次用 Playwright 在浏览器里按步骤点击、按键、翻页和刷新。工作台用同一份 V1 记录了三项通过，保存了 1 张基线截图和 3 张候选截图，导出的离线报告也打开核对过。我另外在本地检查了批量改负责人、全部无需变更时禁用确认，以及另一标签页更新后旧预览失效的情形。</p>
 <h2 id="用浏览器走一遍">用浏览器走一遍</h2>
 <ol>
