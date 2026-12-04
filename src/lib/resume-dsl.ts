@@ -14,7 +14,9 @@ const phone = /(?:\+?86[\s().\u2010-\u2015-]*)?1[3-9](?:[\s().\u2010-\u2015-]*\d
 const emailPattern = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z]{2,}$/;
 const dateRange = /^\d{4}\.(?:0[1-9]|1[0-2])\s*[-–—]\s*(?:\d{4}\.(?:0[1-9]|1[0-2])|至今)$/;
 function fail(message: string): never { throw new Error(`Invalid resume: ${message}`); }
-function publicText(value: unknown): asserts value is string {
+function publicText(value: unknown, allowSpacing = false): asserts value is string {
+  // Markdown emits standalone whitespace between adjacent inline elements.
+  if (allowSpacing && typeof value === 'string' && /^[ \t\r\n]+$/.test(value)) return;
   if (typeof value !== 'string' || !value.trim()) fail('unsafe or empty public text');
   const normalized = value.normalize('NFKC').replace(/[\u200b-\u200d\u2060\ufeff]/g, '')
     .replace(/&#(?:x([0-9a-f]+)|(\d+));?/gi, (_match, hex: string, decimal: string) => {
@@ -46,7 +48,7 @@ function validateInline(value: unknown, allowPrivateText: boolean): void {
     const token = record(raw);
     if (token.type === 'break') { keys(token, 'type'); continue; }
     if (allowPrivateText) privateText(token.text, token.type === 'text');
-    else publicText(token.text);
+    else publicText(token.text, token.type === 'text');
     if (token.type === 'link') { keys(token, 'type,text,href'); publicText(token.href); safeHref(token.href); }
     else { keys(token, 'type,text'); if (!['text', 'strong', 'em'].includes(String(token.type))) fail('unsupported inline token'); }
   }
