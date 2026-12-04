@@ -34,7 +34,11 @@ test('real Git checkpoint preserves a CMS save advancing private main during dep
   state.requests['completed-request'] = 'completed';
   await persistCheckpoint(publisher,state);
   assert.match(await readFile(post,'utf8'), /NEW SAVED DRAFT/);
-  assert.equal(JSON.parse(await readFile(path.join(publisher,'manage',`${id}.json`),'utf8')).title, 'NEW SAVED DRAFT');
+  const savedIndex = JSON.parse(await readFile(path.join(publisher, 'manage', id + '.json'), 'utf8'));
+  assert.equal(savedIndex.title, 'NEW SAVED DRAFT');
+  assert.equal(savedIndex.slug, 'new-saved-draft');
+  assert.equal(savedIndex.online, false);
+  assert.equal(savedIndex.currentSnapshot, '');
   const remoteState = run(root,['--git-dir',path.join(root,'remote.git'),'show','main:ledger/state.json']);
   assert.equal(JSON.parse(remoteState).requests['completed-request'], 'completed');
 });
