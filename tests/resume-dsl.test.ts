@@ -45,6 +45,31 @@ test('DSL normalizes ordered sections and formatting without copying private pho
   assert.ok(!JSON.stringify(parsed.document).includes(parsed.ownerPhone));
 });
 
+test('resume links can be separated by a soft line break or a space', () => {
+  for (const separator of ['\n', ' ']) {
+    const intro = '[Portfolio](https://example.invalid/work)' + separator + '[Blog](https://example.invalid/blog)';
+    const parsed = parseResumeSource(source.replace('开发可靠的 **软件**，记录 *实践*。', intro));
+    assert.ok(parsed.publish);
+    assert.deepEqual(parsed.document.intro, [
+      { type: 'link', text: 'Portfolio', href: 'https://example.invalid/work' },
+      { type: 'text', text: separator },
+      { type: 'link', text: 'Blog', href: 'https://example.invalid/blog' },
+    ]);
+  }
+});
+
+test('inline spacing cannot hide a phone number or stand in for content', () => {
+  const parsed = parseResumeSource(source);
+  assert.ok(parsed.publish);
+  for (const intro of [
+    [{ type: 'text', text: '\n' }],
+    [{ type: 'link', text: ' ', href: 'https://example.invalid' }, { type: 'text', text: 'Blog' }],
+    [{ type: 'strong', text: '199' }, { type: 'text', text: '\n' }, { type: 'em', text: '00000001' }],
+  ]) {
+    assert.throws(() => validateResumeDocument({ ...parsed.document, intro }), /unsafe or empty public text/);
+  }
+});
+
 test('unpublished source needs only valid inactive frontmatter', () => {
   assert.deepEqual(parseResumeSource(source.replace('publish: true', 'publish: false').split('# 示例')[0]), { publish: false });
 });
