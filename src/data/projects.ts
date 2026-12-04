@@ -2,11 +2,13 @@ export interface Project {
   title: string;
   description: string;
   url: string;
+  linkLabel: string;
   tags: string[];
 }
 export const projects: Project[] = [{
-  title: '行为评审与验收工作台',
-  description: '把需求变成可点选的场景，或对真实网页截图标注。确认验收点后锁版并导出研发交付包，交付后逐条复验候选版本，保存前后截图与结论。',
-  url: 'https://github.com/yxsci66/behavior-review-workbench',
+  title: 'BehaviorLab——产品行为工作台',
+  description: '用多轮对话把需求整理成验收清单。确认标准后，在候选页面逐项操作、截图留证，最后导出验收报告。',
+  url: 'https://behavior-release-review.onrender.com/',
+  linkLabel: '在线体验',
   tags: ['TypeScript', 'React', 'Playwright', 'SQLite'],
 }];

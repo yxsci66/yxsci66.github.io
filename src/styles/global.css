@@ -280,7 +280,7 @@ main:focus {
 .project-list article {
   border-block:1px solid var(--line);
   display:grid;
-  grid-template-columns:50px 1fr auto;
+  grid-template-columns:50px 1fr;
   gap:22px;
   padding:29px 0
 }
@@ -294,7 +294,8 @@ main:focus {
   font-size:24px;
   font-weight:500
 }
-.project-list h3 span {
+.project-action {
+  white-space:nowrap;
   font:16px var(--sans);
   margin-left:10px;
   color:var(--accent)
@@ -318,11 +319,6 @@ main:focus {
 .inline-tags li {
   border:1px solid var(--line);
   padding:2px 9px
-}
-.project-kind {
-  font-size:10px;
-  color:var(--muted);
-  padding-top:7px
 }
 .home-note {
   padding:65px 0 52px;
@@ -913,9 +909,6 @@ pagefind-summary {
   }
   .project-list h3 {
     font-size:21px
-  }
-  .project-kind {
-    display:none
   }
   .project-list p {
     font-size:13px

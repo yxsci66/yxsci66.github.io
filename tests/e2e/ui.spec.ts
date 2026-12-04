@@ -1,5 +1,16 @@
 import { expect, test } from '@playwright/test';
 
+test('BehaviorLab opens the public demo from both project listings', async ({ page }) => {
+  for (const route of ['/', '/projects/']) {
+    await page.goto(route);
+    const project = page.locator('.project-list article').filter({ hasText: 'BehaviorLab' });
+    const link = project.getByRole('link', { name: /BehaviorLab.*在线体验/ });
+    await expect(link).toHaveAttribute('href', 'https://behavior-release-review.onrender.com/');
+    await expect(link.getByText('在线体验', { exact: false })).toBeVisible();
+    await expect(project).not.toContainText('开源');
+  }
+});
+
 test('reader can discover an article and browse its taxonomy', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: "Harlan's World", exact: true })).toBeVisible();
