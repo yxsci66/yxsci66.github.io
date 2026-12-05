@@ -30,3 +30,20 @@ test('apply-password has no credential input in the Pages CMS action', () => {
   update.inputs = { password: 'do-not-accept-password-via-action' };
   assert.throws(() => control.parseControl(update), /does not accept inputs/);
 });
+
+test('Pages CMS path-only password actions resolve the accepted management record', () => {
+  assert.ok(control);
+  const update = { ...payload(), action: { name: 'apply-password' }, context: { type: 'entry', name: 'manage', path: 'manage/' + id + '.json' } };
+  const request = control.parseControl(update, (path) => {
+    assert.equal(path, update.context.path);
+    return { articleId: id, sequence: 4, sourceRevision: 'b'.repeat(64) };
+  });
+  assert.equal(request.articleId, id);
+  assert.equal(request.expectedSequence, 4);
+  assert.equal(request.expectedSource, 'b'.repeat(64));
+  assert.throws(() => control.parseControl({ ...update, context: { ...update.context, path: 'posts/' + id + '.md' } },
+    () => { throw new Error('unexpected record lookup'); }), /management record/);
+  assert.throws(() => control.parseControl({ ...update, action: { name: 'publish' } }, () => ({
+    articleId: id, sequence: 4, sourceRevision: 'b'.repeat(64),
+  })));
+});
