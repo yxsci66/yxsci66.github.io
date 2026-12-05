@@ -16,7 +16,7 @@ export function parseControl(
   requireValue(payload.triggeredBy?.githubUsername?.toLowerCase() === 'yxsci66', 'Only the repository owner can publish');
   const timestamp = Date.parse(payload.triggeredAt);
   const operation = payload.action?.name;
-  requireValue(['publish','withdraw','apply-password','rotate-password','restore','rebuild','rotate-default-passwords'].includes(operation), 'Unknown editorial action');
+  requireValue(['publish','publish-batch','withdraw','apply-password','rotate-password','restore','rebuild','rotate-default-passwords'].includes(operation), 'Unknown editorial action');
   const requestId = digest(JSON.stringify(payload));
   const now = Date.now();
   const completedRotation = operation === 'rotate-default-passwords' && isCompletedRotation?.(requestId);
@@ -29,6 +29,16 @@ export function parseControl(
       && typeof inputs.expectedReleaseSha === 'string' && /^[0-9a-f]{40}$/.test(inputs.expectedReleaseSha), 'Invalid rotation preconditions');
     validateRotationTargets(inputs.targets);
     return { requestId, operation, expectedReleaseSha: inputs.expectedReleaseSha, targets: inputs.targets };
+  }
+  if (operation === 'publish-batch') {
+    const context = payload.context;
+    const batchPath = context?.path;
+    const id = typeof batchPath === 'string' ? batchPath.slice('publication-batches/'.length, -'.json'.length) : '';
+    requireValue(context?.type === 'entry' && context.name === 'publication-batches'
+      && UUID.test(id) && batchPath === 'publication-batches/' + id + '.json', 'Batch must target a saved publication batch');
+    requireValue(payload.inputs == null || (typeof payload.inputs === 'object' && !Array.isArray(payload.inputs) && Object.keys(payload.inputs).length === 0),
+      'Batch action does not accept inputs');
+    return { requestId, operation, batchPath };
   }
   if (operation === 'rebuild') { requireValue(payload.context?.type === 'repo', 'Rebuild must use repository action'); return { requestId, operation }; }
   const entryPath = payload.context?.path;

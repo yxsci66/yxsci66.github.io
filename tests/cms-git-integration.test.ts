@@ -1,3 +1,4 @@
+import { prepareBatch, readBatch } from '../scripts/cms/batch.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -129,4 +130,42 @@ test('access records link only to deployed password articles', async () => {
   state.articles[id].visibility = 'password';
   state.articles[id].snapshot = null;
   assert.equal(await accessLink(), '');
+});
+
+test('a saved batch is pinned to the indexed sources at its own save commit', async () => {
+  const directory = fileURLToPath(new URL('../.cache/', import.meta.url));
+  await mkdir(directory, { recursive: true });
+  const root = await mkdtemp(path.join(directory, 'cms-batch-test-'));
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', ...args], { cwd: root, encoding: 'utf8', stdio: 'pipe' }).trim();
+  const commit = () => { git('add', '.'); git('commit', '-qm', 'Fixture save'); return git('rev-parse', 'HEAD'); };
+  const publicId = '2438a7ae-9da9-4ef8-bd93-71fc641f112b';
+  const lockedId = '88a901d2-421b-47ae-aa12-7b552be690c1';
+  const state = emptyState();
+  await mkdir(path.join(root, 'posts'));
+  const writePost = (id: string, visibility: string, body: string) => writeFile(path.join(root, 'posts', id + '.md'),
+    ['---', 'articleId: ' + id, 'title: Fixture', 'description: Summary', 'pubDate: 2026-12-06', 'commentsEnabled: false',
+      'visibility: ' + visibility, '---', body].join('\n'));
+  git('init', '-q');
+  await writePost(publicId, 'public', 'Public fixture');
+  await writePost(lockedId, 'password', 'Restricted fixture');
+  commit();
+  await syncIndexes(root, state);
+  commit();
+  const batchPath = 'publication-batches/' + publicId + '.json';
+  const batchFile = path.join(root, batchPath);
+  const batch = { id: publicId, publicArticles: [publicId], passwordArticles: [lockedId] };
+  await writeJson(batchFile, batch);
+  const approved = commit();
+  const prepared = await prepareBatch(root, state, approved, batchPath, ['fixture-override-93YZH']);
+  assert.deepEqual(prepared.targets.map(target => [target.articleId, target.visibility]), [[publicId, 'public'], [lockedId, 'password']]);
+  assert.equal(prepared.saved.get(lockedId)?.password, 'fixture-override-93YZH');
+
+  await writePost(lockedId, 'password', 'Unreviewed edit');
+  commit();
+  await syncIndexes(root, state);
+  const later = commit();
+  await assert.rejects(prepareBatch(root, state, later, batchPath, []), /Stale batch source/);
+
+  await writeJson(batchFile, { ...batch, publicArticles: [publicId, lockedId] });
+  assert.throws(() => readBatch(root, commit(), batchPath), /duplicate article/);
 });

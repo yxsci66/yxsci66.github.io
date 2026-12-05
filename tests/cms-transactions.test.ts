@@ -215,3 +215,45 @@ test('configured passwords apply to first password publication and update the li
     { ...hooks, deploy: async () => 'failure' as const }, first));
   assert.equal(state.access[id], second);
 });
+
+test('a reviewed batch rejects any stale item before deploying and commits a valid set once', async () => {
+  assert.ok(engine);
+  const other = '88a901d2-421b-47ae-aa12-7b552be690c1';
+  const state = engine.emptyState();
+  const first = { sourceRevision: 'first-revision', snapshot: 'first', visibility: 'public' as const };
+  const second = { sourceRevision: 'second-revision', snapshot: 'second', visibility: 'password' as const };
+  const targets = [
+    { articleId: id, expectedSequence: 0, expectedSource: first.sourceRevision, visibility: 'public' as const },
+    { articleId: other, expectedSequence: 0, expectedSource: second.sourceRevision, visibility: 'password' as const },
+  ];
+  const batch = new Map<string, import('../scripts/cms/transaction.ts').BatchSavedItem>([[id, { source: first }], [other, { source: second, password: 'fixture-override-9PZ5' }]]);
+  let builds = 0;
+  let deploys = 0;
+  const hooks = {
+    persist: async () => {},
+    createRelease: async () => { builds++; return 'a'.repeat(40); },
+    deploy: async () => { deploys++; return 'success' as const; },
+  };
+  const request = { requestId: 'batch-1', operation: 'publish-batch' as const, batchPath: 'publication-batches/' + id + '.json' };
+  await assert.rejects(engine.runTransaction(state, request, undefined, hooks, undefined, 'default', {
+    targets: [targets[0], { ...targets[1], expectedSource: 'stale' }], saved: batch,
+  }), /Stale source/);
+  assert.deepEqual(state, engine.emptyState());
+  assert.equal(builds, 0);
+  assert.equal(deploys, 0);
+
+  await engine.runTransaction(state, request, undefined, hooks, 'fixture-default-4MB1', 'default', { targets, saved: batch });
+  assert.equal(builds, 1);
+  assert.equal(deploys, 1);
+  assert.equal(state.articles[id].snapshot, 'first');
+  assert.equal(state.articles[other].visibility, 'password');
+  assert.equal(state.access[other], 'fixture-override-9PZ5');
+
+  const next = targets.map(target => ({ ...target, expectedSequence: 1 }));
+  const online = structuredClone(state.articles);
+  await assert.rejects(engine.runTransaction(state, { ...request, requestId: 'batch-failed' }, undefined,
+    { ...hooks, createRelease: async () => { throw new Error('combined release failed'); } },
+    undefined, 'default', { targets: next, saved: batch }), /combined release failed/);
+  assert.deepEqual(state.articles, online);
+  assert.equal(deploys, 1);
+});

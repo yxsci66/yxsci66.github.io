@@ -46,7 +46,7 @@ export async function loadSnapshot(root: string, id: string, hash: string): Prom
   for (const media of snapshot.media) requireValue(digest(Buffer.from(media.dataBase64, 'base64')) === media.sha256, 'Immutable media integrity mismatch');
   return snapshot;
 }
-export interface SourceRecord { id: string; raw: string; sourceBlob: string; sourceRevision: string; title: string }
+export interface SourceRecord { id: string; raw: string; sourceBlob: string; sourceRevision: string; title: string; savedVisibility: unknown }
 export async function scanSources(root: string, authoritative = true): Promise<SourceRecord[]> {
   const mediaEntries = new Map<string, string>();
   if (authoritative) {
@@ -76,7 +76,7 @@ export async function scanSources(root: string, authoritative = true): Promise<S
       ? articleMediaPaths(article.body).map((relative) => [relative, mediaEntries.get(relative) ?? null])
       : [];
     const sourceRevision = digest(JSON.stringify([sourceBlob, referencedMedia]));
-    sources.push({ id: article.id, raw, sourceBlob, sourceRevision, title: String(article.metadata.title ?? '') });
+    sources.push({ id: article.id, raw, sourceBlob, sourceRevision, title: String(article.metadata.title ?? ''), savedVisibility: article.metadata.visibility });
   }
   return sources;
 }
@@ -115,7 +115,7 @@ export async function syncIndexes(root: string, state: Ledger, authoritative = t
       catch { slug = ''; }
     }
     await writeJson(path.join(root, 'manage', `${source.id}.json`), {
-      articleId: source.id, title: source.title.slice(0, 500), slug, passwordSecretName: 'ARTICLE_PASSWORD_' + source.id.replaceAll('-', '_').toUpperCase(), sourceBlob: source.sourceBlob, sourceRevision: source.sourceRevision,
+      articleId: source.id, title: source.title.slice(0, 500), slug, savedVisibility: source.savedVisibility, passwordSecretName: 'ARTICLE_PASSWORD_' + source.id.replaceAll('-', '_').toUpperCase(), sourceBlob: source.sourceBlob, sourceRevision: source.sourceRevision,
       sequence: live?.sequence ?? 0, online: Boolean(live?.snapshot), publishedVisibility: live?.visibility ?? 'private',
       currentSnapshot: live?.snapshot ?? '', snapshots: (live?.history ?? []).slice(-20), onlineReleaseSha: state.onlineReleaseSha ?? '',
       pending: state.pending?.candidate.articles[source.id]?.sequence !== undefined,
@@ -146,7 +146,7 @@ export async function persistCheckpoint(root: string, state: Ledger): Promise<vo
     const remote = git(root, ['rev-parse','FETCH_HEAD']);
     const base = git(root, ['merge-base','HEAD',remote]);
     const concurrent = git(root, ['diff','--name-only',base,remote]).split('\n').filter(Boolean);
-    requireValue(concurrent.every((file) => /^(?:posts|media)\//.test(file) || /^taxonomy\/(?:categories|tags)\/[^/]+\.json$/.test(file) || file === '.pages.yml' || file === 'resume/resume.md'), 'Concurrent edits outside CMS source require manual reconciliation');
+    requireValue(concurrent.every((file) => /^(?:posts|media)\//.test(file) || /^taxonomy\/(?:categories|tags)\/[^/]+\.json$/.test(file) || /^publication-batches\/[a-f0-9-]+\.json$/i.test(file) || file === '.pages.yml' || file === 'resume/resume.md'), 'Concurrent edits outside CMS source require manual reconciliation');
     if (git(root, ['rev-parse','HEAD']) !== remote) {
       try { git(root, ['-c','user.name=Harlan editorial','-c','user.email=editorial@users.noreply.github.com','rebase',remote]); }
       catch (error) { try { git(root, ['rebase','--abort']); } catch { /* No rebase may have started. */ } throw error; }
