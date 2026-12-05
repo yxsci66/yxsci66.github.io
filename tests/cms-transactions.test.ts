@@ -4,6 +4,114 @@ const engine = await import('../scripts/cms/transaction.ts').catch(() => null);
 const id = '2438a7ae-9da9-4ef8-bd93-71fc641f112b';
 const baseRequest = { requestId: 'run-1', operation: 'publish' as const, articleId: id, expectedSequence: 0, expectedSource: 'source-A' };
 
+test('the shared default accepts an eight-character passphrase while an override retains its 16-character minimum', async () => {
+  assert.ok(engine);
+  const saved = { sourceRevision: 'source-A', snapshot: 'snapshot-1', visibility: 'password' as const };
+  const hooks = { persist: async () => {}, createRelease: async () => 'd'.repeat(40), deploy: async () => 'success' as const };
+  const state = engine.emptyState();
+  await assert.rejects(engine.runTransaction(state, baseRequest, saved, hooks, '1234567', 'default'));
+  await assert.rejects(engine.runTransaction(state, baseRequest, saved, hooks, '12345678', 'override'));
+  await engine.runTransaction(state, baseRequest, saved, hooks, '12345678', 'default');
+  assert.equal(state.access[id], '12345678');
+});
+
+function rotationFixture() {
+  const state = engine!.emptyState();
+  state.onlineReleaseSha = 'a'.repeat(40);
+  state.resumeRevision = 'b'.repeat(40);
+  const oldPassword = 'previous-default-password';
+  const newPassword = 'new-default';
+  const targets = ['1', '2', '3'].map((n) => ({
+    articleId: n + id.slice(1), sequence: 2, snapshot: n.repeat(64), accessBlob: n.repeat(40),
+  }));
+  const customId = '4' + id.slice(1);
+  for (const target of [...targets, { articleId: customId, snapshot: '4'.repeat(64) }]) {
+    state.articles[target.articleId] = { sequence: 2, snapshot: target.snapshot, visibility: 'password', history: [target.snapshot] };
+    state.access[target.articleId] = target.articleId === customId ? 'per-article-password' : oldPassword;
+  }
+  const request = { requestId: 'batch', operation: 'rotate-default-passwords' as const, expectedReleaseSha: state.onlineReleaseSha, targets };
+  const hooks = {
+    persist: async () => {}, createRelease: async () => 'c'.repeat(40), deploy: async () => 'success' as const,
+    readAccessRecord: (articleId: string) => ({ blob: targets.find((target) => target.articleId === articleId)!.accessBlob, password: oldPassword }),
+  };
+  return { state, request, hooks, customId, newPassword, oldPassword };
+}
+
+test('rotation commits one release for all selected live snapshots and preserves other access and the resume source', async () => {
+  assert.ok(engine);
+  const { state, request, hooks, customId, newPassword, oldPassword } = rotationFixture();
+  const original = structuredClone(state);
+  let builds = 0;
+  await engine.runTransaction(state, request, undefined, { ...hooks, createRelease: async (candidate) => {
+    builds++;
+    assert.equal(candidate.resumeRevision, original.resumeRevision);
+    for (const { articleId, sequence } of request.targets) {
+      assert.deepEqual(candidate.articles[articleId], { ...original.articles[articleId], sequence: sequence + 1 });
+      assert.equal(state.access[articleId], oldPassword);
+      assert.equal(candidate.access[articleId], newPassword);
+    }
+    return 'c'.repeat(40);
+  } }, newPassword, 'default');
+  assert.equal(builds, 1);
+  assert.deepEqual(state.articles[customId], original.articles[customId]);
+  assert.equal(state.access[customId], original.access[customId]);
+  assert.equal(state.onlineReleaseSha, 'c'.repeat(40));
+  assert.deepEqual(state.rotationReleaseShas, { batch: 'c'.repeat(40) });
+  const completed = structuredClone(state);
+  await engine.runTransaction(state, request, undefined, {
+    ...hooks, persist: async () => assert.fail('duplicate checkpoint'), createRelease: async () => assert.fail('duplicate release'),
+    deploy: async () => assert.fail('duplicate deployment'),
+  }, newPassword, 'default');
+  assert.deepEqual(state, completed);
+});
+
+test('stale rotation preconditions, a mismatched credential and a repeated password are rejected before any checkpoint', async () => {
+  assert.ok(engine);
+  for (const precondition of ['release', 'sequence', 'snapshot', 'blob', 'private', 'withdrawn', 'group', 'ledger', 'same', 'missing-resume']) {
+    const { state, request, hooks, newPassword, oldPassword } = rotationFixture();
+    const target = request.targets[2];
+    if (precondition === 'release') request.expectedReleaseSha = 'e'.repeat(40);
+    if (precondition === 'sequence') target.sequence++;
+    if (precondition === 'snapshot') target.snapshot = 'e'.repeat(64);
+    if (precondition === 'blob') hooks.readAccessRecord = () => ({ blob: 'e'.repeat(40), password: oldPassword });
+    if (precondition === 'private') state.articles[target.articleId].visibility = 'private';
+    if (precondition === 'withdrawn') state.articles[target.articleId].snapshot = null;
+    if (precondition === 'group' || precondition === 'ledger') state.access[target.articleId] = 'custom-credential';
+    if (precondition === 'group') hooks.readAccessRecord = (articleId) => ({
+      blob: request.targets.find((item) => item.articleId === articleId)!.accessBlob, password: state.access[articleId],
+    });
+    if (precondition === 'missing-resume') state.resumeRevision = null;
+    const before = structuredClone(state);
+    let persisted = false;
+    await assert.rejects(engine.runTransaction(state, request, undefined, { ...hooks, persist: async () => { persisted = true; } },
+      precondition === 'same' ? oldPassword : newPassword, 'default'));
+    assert.equal(persisted, false, precondition);
+    assert.deepEqual(state, before, precondition);
+  }
+});
+
+test('failed rotation retains the live access group and a checkpointed deployment can reconcile exactly once', async () => {
+  assert.ok(engine);
+  for (const interrupted of [true, false]) {
+    const { state, request, hooks, newPassword } = rotationFixture();
+    const before = structuredClone(state);
+    await assert.rejects(engine.runTransaction(state, request, undefined, {
+      ...hooks, deploy: async () => { if (interrupted) throw new Error('interrupted'); return 'failure'; },
+    }, newPassword, 'default'));
+    assert.deepEqual(state.access, before.access);
+    assert.equal(state.onlineReleaseSha, before.onlineReleaseSha);
+    assert.equal(state.requests.batch, interrupted ? 'pending' : 'failed');
+    assert.equal(state.rotationReleaseShas, undefined);
+    if (interrupted) {
+      assert.equal(state.pending?.releaseSha, 'c'.repeat(40));
+      await engine.reconcilePending(state, hooks);
+      assert.equal(state.requests.batch, 'completed');
+      assert.deepEqual(state.rotationReleaseShas, { batch: 'c'.repeat(40) });
+      for (const { articleId } of request.targets) assert.equal(state.access[articleId], newPassword);
+    }
+  }
+});
+
 test('manual saves are independent of online state; stale and repeated requests cannot publish', async () => {
   assert.ok(engine, 'transaction engine must exist');
   let state = engine.emptyState();

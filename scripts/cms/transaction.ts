@@ -1,23 +1,46 @@
 import { randomBytes } from 'node:crypto';
 import { requireValue, UUID } from './content.ts';
 import type { Visibility } from './content.ts';
+import { isValidPassphrase } from '../../src/lib/passphrase.ts';
 
 export interface LiveArticle { sequence: number; snapshot: string | null; visibility: Visibility; history: string[] }
 export interface Candidate { articles: Record<string, LiveArticle>; access: Record<string, string>; resumeRevision?: string | null }
-export interface Pending { requestId: string; candidate: Candidate; createdAt: string; releaseSha?: string }
-export interface Ledger extends Candidate { version: 1; requests: Record<string, 'pending' | 'completed' | 'failed'>; pending?: Pending; onlineReleaseSha?: string }
-export interface Operation { requestId: string; operation: 'publish' | 'withdraw' | 'apply-password' | 'rotate-password' | 'restore' | 'rebuild' | 'resume'; resumeRevision?: string | null; articleId?: string; expectedSequence?: number; expectedSource?: string; restoreSnapshot?: string }
+export interface Pending { requestId: string; candidate: Candidate; createdAt: string; releaseSha?: string; rotation?: true }
+export interface Ledger extends Candidate {
+  version: 1; requests: Record<string, 'pending' | 'completed' | 'failed'>;
+  pending?: Pending; onlineReleaseSha?: string; rotationReleaseShas?: Record<string, string>;
+}
+export interface RotationTarget { articleId: string; sequence: number; snapshot: string; accessBlob: string }
+export type Operation = {
+  requestId: string;
+  resumeRevision?: string | null; articleId?: string; expectedSequence?: number; expectedSource?: string; restoreSnapshot?: string;
+} & ({
+  operation: 'rotate-default-passwords'; expectedReleaseSha: string; targets: RotationTarget[];
+} | {
+  operation: 'publish' | 'withdraw' | 'apply-password' | 'rotate-password' | 'restore' | 'rebuild' | 'resume';
+  expectedReleaseSha?: never; targets?: never;
+});
 export interface SavedSource { sourceRevision: string; snapshot?: string; visibility: Visibility }
-export interface TransactionHooks { persist(state: Ledger): Promise<void>; createRelease(candidate: Candidate): Promise<string>; deploy(sha: string): Promise<'success' | 'failure'> }
+export interface TransactionHooks {
+  persist(state: Ledger): Promise<void>;
+  createRelease(candidate: Candidate): Promise<string>;
+  deploy(sha: string): Promise<'success' | 'failure'>;
+  readAccessRecord?(articleId: string): { blob: string; password: string };
+}
 export const emptyState = (): Ledger => ({ version: 1, articles: {}, access: {}, requests: {} });
 
 async function complete(state: Ledger, hooks: TransactionHooks, success: boolean): Promise<void> {
   const pending = state.pending!;
   if (success) {
+    requireValue(pending.releaseSha && /^[0-9a-f]{40}$/.test(pending.releaseSha), 'Missing confirmed release SHA');
     state.articles = pending.candidate.articles;
     state.access = pending.candidate.access;
     if (pending.candidate.resumeRevision !== undefined) state.resumeRevision = pending.candidate.resumeRevision;
     state.onlineReleaseSha = pending.releaseSha;
+    if (pending.rotation) {
+      state.rotationReleaseShas ??= {};
+      state.rotationReleaseShas[pending.requestId] = pending.releaseSha;
+    }
   }
   state.requests[pending.requestId] = success ? 'completed' : 'failed';
   delete state.pending;
@@ -32,7 +55,24 @@ export async function reconcilePending(state: Ledger, hooks: TransactionHooks): 
   requireValue(result === 'success', 'Previous deployment failed; online state retained');
 }
 
-function validateConfiguredPassword(password: string): string {
+export function validateRotationTargets(value: unknown): asserts value is RotationTarget[] {
+  requireValue(Array.isArray(value) && value.length === 3, 'Exactly three rotation targets are required');
+  const ids = new Set<string>();
+  for (const target of value) {
+    requireValue(target && typeof target === 'object' && Object.keys(target).sort().join(',') === 'accessBlob,articleId,sequence,snapshot'
+      && typeof target.articleId === 'string' && UUID.test(target.articleId) && target.articleId === target.articleId.toLowerCase()
+      && !ids.has(target.articleId) && Number.isSafeInteger(target.sequence) && target.sequence >= 0
+      && typeof target.snapshot === 'string' && /^[0-9a-f]{64}$/.test(target.snapshot)
+      && typeof target.accessBlob === 'string' && /^[0-9a-f]{40}$/.test(target.accessBlob), 'Invalid or duplicate rotation target');
+    ids.add(target.articleId);
+  }
+}
+
+function validateConfiguredPassword(password: string, kind: 'default' | 'override'): string {
+  if (kind === 'default') {
+    requireValue(isValidPassphrase(password), 'Default password must be 8–256 characters without surrounding whitespace or control characters');
+    return password;
+  }
   requireValue(password.length >= 16 && password.length <= 256 && password === password.trim() && !/[\x00-\x1f\x7f]/.test(password),
     'Configured password must be at least 16 and at most 256 characters, without surrounding whitespace or control characters');
   return password;
@@ -44,13 +84,37 @@ export async function runTransaction(
   source: SavedSource | undefined,
   hooks: TransactionHooks,
   configuredPassword?: string,
+  passwordKind: 'default' | 'override' = 'override',
 ): Promise<void> {
   requireValue(!state.pending, 'Reconcile pending deployment first');
+  // A runner may restart after the deploy checkpoint but before its live verification step.
+  if (request.operation === 'rotate-default-passwords' && state.requests[request.requestId] === 'completed') return;
   requireValue(/^[a-zA-Z0-9_-]{1,120}$/.test(request.requestId) && !state.requests[request.requestId], 'Duplicate or invalid request');
   const candidate: Candidate = structuredClone<Candidate>({ articles: state.articles, access: state.access, ...(state.resumeRevision === undefined ? {} : { resumeRevision: state.resumeRevision }) });
   if (request.operation === 'resume') {
     requireValue(request.resumeRevision === null || (typeof request.resumeRevision === 'string' && /^[0-9a-f]{40}$/.test(request.resumeRevision)), 'Invalid resume revision');
     candidate.resumeRevision = request.resumeRevision;
+  } else if (request.operation === 'rotate-default-passwords') {
+    requireValue(typeof request.expectedReleaseSha === 'string' && /^[0-9a-f]{40}$/.test(request.expectedReleaseSha)
+      && state.onlineReleaseSha === request.expectedReleaseSha, 'Online release changed before rotation');
+    requireValue(state.resumeRevision && /^[0-9a-f]{40}$/.test(state.resumeRevision), 'A published resume is required for this rotation');
+    requireValue(passwordKind === 'default' && isValidPassphrase(configuredPassword), 'A valid new default passphrase is required');
+    validateRotationTargets(request.targets);
+    requireValue(hooks.readAccessRecord, 'Private access records required for rotation');
+    const previousPassword = state.access[request.targets[0].articleId];
+    requireValue(previousPassword && previousPassword !== configuredPassword, 'Default password must change');
+    for (const target of request.targets) {
+      const current = state.articles[target.articleId];
+      requireValue(current?.visibility === 'password' && current.snapshot === target.snapshot
+        && current.sequence === target.sequence && Number.isSafeInteger(current.sequence + 1), 'Rotation target changed before publication');
+      const record = hooks.readAccessRecord(target.articleId);
+      requireValue(record.blob === target.accessBlob && record.password === previousPassword
+        && state.access[target.articleId] === previousPassword, 'Rotation access precondition failed');
+      candidate.access[target.articleId] = configuredPassword;
+      candidate.articles[target.articleId].sequence++;
+    }
+    // Consume all three sequences only after every target has passed its preconditions.
+    for (const { articleId } of request.targets) state.articles[articleId].sequence = candidate.articles[articleId].sequence;
   } else if (request.operation !== 'rebuild') {
     const id = request.articleId!;
     requireValue(UUID.test(id), 'Invalid article ID');
@@ -68,14 +132,14 @@ export async function runTransaction(
         if (next.visibility === 'password' && !candidate.access[id]) {
           candidate.access[id] = configuredPassword === undefined
             ? randomBytes(16).toString('base64url')
-            : validateConfiguredPassword(configuredPassword);
+            : validateConfiguredPassword(configuredPassword, passwordKind);
         }
         break;
       case 'withdraw': next.snapshot = null; break;
       case 'apply-password':
         requireValue(next.snapshot && next.visibility === 'password', 'Only a published password article can apply a configured password');
         requireValue(configuredPassword !== undefined, 'No article or default password is configured');
-        candidate.access[id] = validateConfiguredPassword(configuredPassword);
+        candidate.access[id] = validateConfiguredPassword(configuredPassword, passwordKind);
         break;
       case 'rotate-password':
         requireValue(next.snapshot && next.visibility === 'password', 'Only a published password article can rotate');
@@ -94,6 +158,7 @@ export async function runTransaction(
   }
   state.requests[request.requestId] = 'pending';
   state.pending = { requestId: request.requestId, candidate, createdAt: new Date().toISOString() };
+  if (request.operation === 'rotate-default-passwords') state.pending.rotation = true;
   await hooks.persist(state);
   try {
     const sha = await hooks.createRelease(candidate);

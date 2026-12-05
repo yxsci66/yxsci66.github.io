@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { requireValue } from './content.ts';
 import { git, writeJson } from './repository.ts';
+import { isValidPassphrase } from '../../src/lib/passphrase.ts';
 import { parseResumeSource, type ResumeDocument, type ResumeSource } from '../../src/lib/resume-dsl.ts';
 import { encryptResumeOwner, type ResumeOwner } from '../../src/lib/resume-crypto.ts';
 import { resumeWorkHeadings } from '../../src/lib/resume-theme.ts';
@@ -34,11 +35,11 @@ export function readResumeBlob(root: string, blob: string, options: { includeHid
   }
 }
 
-export async function prepareResume(root: string, prepared: string, blob: string | null | undefined, key: string | undefined): Promise<string[]> {
+export async function prepareResume(root: string, prepared: string, blob: string | null | undefined, passphrase: string | undefined): Promise<string[]> {
   if (!blob) return [];
   const source = readResumeBlob(root, blob, { includeHidden: true });
-  requireValue(source.publish && key, 'Published resume and its dedicated export key are required');
-  return prepareResumeDocument(prepared, source, key);
+  requireValue(source.publish && passphrase !== undefined, 'Published resume and its dedicated export passphrase are required');
+  return prepareResumeDocument(prepared, source, passphrase);
 }
 
 function resumeCharacters(document: ResumeDocument, ownerName: string): string {
@@ -47,7 +48,8 @@ function resumeCharacters(document: ResumeDocument, ownerName: string): string {
   return [...new Set([...JSON.stringify(document), ...ownerName, ...alphabet, ...generatedHeadings])].sort().join('');
 }
 
-export async function prepareResumeDocument(prepared: string, source: Extract<ResumeSource, { publish: true }>, key: string): Promise<string[]> {
+export async function prepareResumeDocument(prepared: string, source: Extract<ResumeSource, { publish: true }>, passphrase: string): Promise<string[]> {
+  requireValue(isValidPassphrase(passphrase), 'Invalid resume export passphrase');
   const revision = randomBytes(32).toString('hex');
   const details: ResumeOwner = { name: source.ownerName, phone: source.ownerPhone };
   const publicCharacters = resumeCharacters(source.document, source.ownerName);
@@ -63,16 +65,16 @@ export async function prepareResumeDocument(prepared: string, source: Extract<Re
       details.full.fonts[face] = privateFont.toString('base64url');
     }
   }
-  const owner = await encryptResumeOwner(details, key, revision);
+  const owner = await encryptResumeOwner(details, passphrase, revision);
   await writeJson(path.join(prepared, 'resume.json'), { revision, document: source.document });
   const assets = path.join(prepared, 'public', 'resume-assets');
   await mkdir(assets, { recursive: true });
   for (const [name, font] of publicFonts) await writeFile(path.join(assets, name), font);
   await copyFile(new URL('OFL.txt', upstream), path.join(assets, 'OFL.txt'));
-  await writeJson(path.join(assets, 'owner.json'), { version: 2, revision, owner });
+  await writeJson(path.join(assets, 'owner.json'), { version: owner.version, revision, owner });
   const digits = source.ownerPhone.replace(/\D/g, '');
   const local = digits.slice(-11);
-  const forbidden = [key, source.ownerPhone, digits, local];
+  const forbidden = [passphrase, source.ownerPhone, digits, local];
   if (source.ownerName !== source.document.name) forbidden.push(source.ownerName);
   if (/^1\d{10}$/.test(local)) {
     forbidden.push(

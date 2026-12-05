@@ -1,7 +1,44 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 const control = await import('../scripts/cms/control.ts').catch(() => null);
 const id = '2438a7ae-9da9-4ef8-bd93-71fc641f112b';
+
+test('only an authenticated owner dispatch or owner rerun may rotate the group', () => {
+  assert.ok(control);
+  control.requireRotationActor('yxsci66', undefined);
+  control.requireRotationActor('yxsci66', 'yxsci66');
+  for (const [actor, rerunner] of [['another-writer', undefined], ['yxsci66', 'another-writer'], [undefined, 'yxsci66']]) {
+    assert.throws(() => control!.requireRotationActor(actor, rerunner));
+  }
+});
+
+test('default rotation accepts exactly three distinct locked access preconditions and no credential inputs', () => {
+  assert.ok(control);
+  const targets = ['1', '2', '3'].map((n) => ({
+    articleId: n + id.slice(1), sequence: 2, snapshot: n.repeat(64), accessBlob: n.repeat(40),
+  }));
+  const root = { ...payload(), action: { name: 'rotate-default-passwords' }, context: { type: 'repo' },
+    inputs: { expectedReleaseSha: 'a'.repeat(40), targets } };
+  const request = control.parseControl(root);
+  assert.deepEqual(request.targets, targets);
+  assert.equal(request.expectedReleaseSha, root.inputs.expectedReleaseSha);
+  const expired = { ...root, triggeredAt: '2020-01-01T00:00:00Z' };
+  assert.throws(() => control!.parseControl(expired), /Expired/);
+  const digest = createHash('sha256').update(JSON.stringify(expired)).digest('hex');
+  assert.equal(control.parseControl(expired, undefined, (id) => id === digest).requestId, digest);
+  assert.throws(() => control!.parseControl({ ...expired, inputs: { ...expired.inputs, expectedReleaseSha: 'b'.repeat(40) } },
+    undefined, (id) => id === digest), /Expired/);
+  for (const invalid of [
+    { ...root, context: { type: 'entry' } },
+    { ...root, inputs: { ...root.inputs, password: 'unexpected' } },
+    { ...root, inputs: { ...root.inputs, expectedReleaseSha: 'bad' } },
+    ...[targets.slice(1), [targets[0], targets[0], targets[2]],
+      ...[{ accessBlob: 'bad' }, { snapshot: 'bad' }, { articleId: 'bad' }, { sequence: -1 }, { password: 'unexpected' }].map(
+        (bad) => [targets[0], targets[1], { ...targets[2], ...bad }]),
+    ].map((items) => ({ ...root, inputs: { ...root.inputs, targets: items } })),
+  ]) assert.throws(() => control!.parseControl(invalid));
+});
 const payload = () => ({ action: { name: 'publish' }, source: 'pages-cms', repository: { owner: 'yxsci66', repo: 'harlan-blog-content', ref: 'main' }, triggeredAt: new Date().toISOString(), triggeredBy: { githubUsername: 'yxsci66' }, context: { type: 'entry', name: 'manage', path: `manage/${id}.json`, data: { content: { articleId: id, sequence: 2, sourceRevision: 'a'.repeat(64), body: 'UNTRUSTED_BODY' } } }, inputs: {} });
 test('control requests bind owner, managed ID, saved precondition and never accept CMS body as source', () => {
   assert.ok(control, 'control parser must exist');

@@ -1,6 +1,7 @@
 ---
 import Base from '../../layouts/Base.astro';
 import ResumeDocument from '../../components/ResumeDocument.astro';
+import { maxPassphraseInputLength } from '../../lib/passphrase';
 import { readPreparedResume } from '../../lib/resume-source';
 import type { PreparedResume } from '../../lib/resume-dsl';
 export function getStaticPaths() {
@@ -15,10 +16,10 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
   <div class="resume-page" data-pagefind-ignore>
     <section class="owner-access" aria-label="本人导出">
       <h1>本人导出</h1>
-      <p>输入导出密钥以解锁电话和 PDF 导出。</p>
+      <p>输入导出口令以解锁电话和 PDF 导出。</p>
       <form id="resume-unlock" autocomplete="off">
-        <label for="owner-key">导出密钥</label>
-        <div class="owner-input-row"><input id="owner-key" type="password" required disabled autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="43" /><button type="submit" disabled>解锁</button></div>
+        <label for="owner-key">导出口令</label>
+        <div class="owner-input-row"><input id="owner-key" type="password" required disabled autocomplete="off" autocapitalize="off" spellcheck="false" maxlength={maxPassphraseInputLength} /><button type="submit" disabled>解锁</button></div>
       </form>
       <noscript><p>解锁和导出需要启用 JavaScript。</p></noscript>
       <p id="owner-status" role="status" aria-live="polite"></p>
@@ -136,6 +137,7 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
 
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
+      const passphrase = input.value;
       const attempt = ++generation;
       const controller = new AbortController();
       requests.add(controller);
@@ -145,8 +147,10 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
         const bytes = await readAsset(`/resume-assets/owner.json?revision=${prepared.revision}`, maxResumeOwnerAssetBytes, controller);
         if (attempt !== generation) return;
         const envelope = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as { version: number; revision: string; owner: ResumeOwnerEnvelope };
-        if (Object.keys(envelope).sort().join(',') !== 'owner,revision,version' || envelope.version !== 2 || envelope.revision !== prepared.revision) throw new Error('Revision mismatch');
-        const details = await decryptResumeOwner(envelope.owner, input.value, prepared.revision);
+        if (!envelope || Object.keys(envelope).sort().join(',') !== 'owner,revision,version'
+          || (envelope.version !== 2 && envelope.version !== 3) || envelope.revision !== prepared.revision
+          || envelope.owner?.version !== envelope.version) throw new Error('Invalid resume owner asset');
+        const details = await decryptResumeOwner(envelope.owner, passphrase, prepared.revision);
         if (attempt !== generation) return;
         owner = details;
         phoneNode = document.createElement('span');
@@ -176,7 +180,7 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
         status.textContent = '已解锁。';
         download.focus();
       } catch {
-        if (attempt === generation) status.textContent = '无法解锁，请检查密钥和网络后重试。';
+        if (attempt === generation) status.textContent = '无法解锁，请检查导出口令和网络后重试。';
       } finally {
         requests.delete(controller);
         if (attempt === generation) {

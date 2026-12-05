@@ -1,13 +1,35 @@
 import { digest, requireValue, UUID } from './content.ts';
+import { validateRotationTargets } from './transaction.ts';
 import type { Operation } from './transaction.ts';
-export function parseControl(payload: any, readManagementRecord?: (path: string) => unknown): Operation {
+
+export function requireRotationActor(actor: string | undefined, triggeringActor: string | undefined): void {
+  requireValue(actor === 'yxsci66' && (triggeringActor === undefined || triggeringActor === 'yxsci66'),
+    'Only the authenticated repository owner can dispatch or rerun a default rotation');
+}
+
+export function parseControl(
+  payload: any,
+  readManagementRecord?: (path: string) => unknown,
+  isCompletedRotation?: (requestId: string) => boolean,
+): Operation {
   requireValue(payload?.source === 'pages-cms' && payload.repository?.owner === 'yxsci66' && payload.repository?.repo === 'harlan-blog-content' && payload.repository?.ref === 'main', 'Unexpected control repository');
   requireValue(payload.triggeredBy?.githubUsername?.toLowerCase() === 'yxsci66', 'Only the repository owner can publish');
   const timestamp = Date.parse(payload.triggeredAt);
-  requireValue(Number.isFinite(timestamp) && timestamp <= Date.now() + 5 * 60 * 1000 && timestamp >= Date.now() - 24 * 60 * 60 * 1000, 'Expired control request');
   const operation = payload.action?.name;
-  requireValue(['publish','withdraw','apply-password','rotate-password','restore','rebuild'].includes(operation), 'Unknown editorial action');
+  requireValue(['publish','withdraw','apply-password','rotate-password','restore','rebuild','rotate-default-passwords'].includes(operation), 'Unknown editorial action');
   const requestId = digest(JSON.stringify(payload));
+  const now = Date.now();
+  const completedRotation = operation === 'rotate-default-passwords' && isCompletedRotation?.(requestId);
+  requireValue(Number.isFinite(timestamp) && timestamp <= now + 5 * 60 * 1000
+    && (timestamp >= now - 24 * 60 * 60 * 1000 || completedRotation), 'Expired control request');
+  if (operation === 'rotate-default-passwords') {
+    requireValue(payload.context?.type === 'repo' && Object.keys(payload.context).length === 1, 'Rotation must use repository action');
+    const inputs = payload.inputs;
+    requireValue(inputs && typeof inputs === 'object' && Object.keys(inputs).sort().join(',') === 'expectedReleaseSha,targets'
+      && typeof inputs.expectedReleaseSha === 'string' && /^[0-9a-f]{40}$/.test(inputs.expectedReleaseSha), 'Invalid rotation preconditions');
+    validateRotationTargets(inputs.targets);
+    return { requestId, operation, expectedReleaseSha: inputs.expectedReleaseSha, targets: inputs.targets };
+  }
   if (operation === 'rebuild') { requireValue(payload.context?.type === 'repo', 'Rebuild must use repository action'); return { requestId, operation }; }
   const entryPath = payload.context?.path;
   const id = typeof entryPath === 'string' ? entryPath.slice('manage/'.length, -'.json'.length) : '';

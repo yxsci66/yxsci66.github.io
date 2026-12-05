@@ -9,17 +9,20 @@ import { reconcilePending, runTransaction } from './transaction.ts';
 import type { Candidate, SavedSource } from './transaction.ts';
 import { PublicPublisher, buildSite } from './github.ts';
 import { publicationAuditPolicy, sealOutput } from './audit.ts';
-import { parseControl } from './control.ts';
+import { parseControl, requireRotationActor } from './control.ts';
 import { prepareResume, readResumeBlob, readResumePush, resumeBlob } from './resume.ts';
+import { isValidPassphrase } from '../../src/lib/passphrase.ts';
 
 const codeRoot = fileURLToPath(new URL('../../', import.meta.url));
 const privateRoot = path.resolve(process.env.HARLEN_PRIVATE_ROOT ?? process.argv[3] ?? '');
 const command = process.argv[2];
 // Keep resolved repository secrets in this process only, away from subprocess environments.
-const configuredPassword = process.env.ARTICLE_PASSWORD_OVERRIDE || process.env.ARTICLE_PASSWORD_DEFAULT || undefined;
+const overridePassword = process.env.ARTICLE_PASSWORD_OVERRIDE || undefined;
+const defaultPassword = process.env.ARTICLE_PASSWORD_DEFAULT || undefined;
+const resumeKey = process.env.RESUME_EXPORT_KEY;
 delete process.env.ARTICLE_PASSWORD_OVERRIDE;
 delete process.env.ARTICLE_PASSWORD_DEFAULT;
-const resumeKey = process.env.RESUME_EXPORT_KEY;
+delete process.env.RESUME_EXPORT_KEY;
 requireValue(process.env.HARLEN_PRIVATE_ROOT || process.argv[3], 'HARLEN_PRIVATE_ROOT is required');
 if (command === 'sync' || command === 'request' || command === 'resume-push') refreshCheckout(privateRoot);
 const state = await readLedger(privateRoot);
@@ -43,6 +46,13 @@ if (command === 'prepare') {
   const publisher = new PublicPublisher('yxsci66/yxsci66.github.io', process.env.PUBLISH_TOKEN);
   const hooks = {
     persist: async () => persistCheckpoint(privateRoot, state),
+    readAccessRecord: (articleId: string) => {
+      const blob = git(privateRoot, ['rev-parse', '--verify', 'HEAD:access/' + articleId + '.json']);
+      const record = JSON.parse(git(privateRoot, ['cat-file', 'blob', blob]));
+      requireValue(record.articleId === articleId && record.online === true && record.visibility === 'password'
+        && typeof record.frontendPassword === 'string', 'Invalid private access record');
+      return { blob, password: record.frontendPassword };
+    },
     createRelease: async (candidate: Candidate) => {
       const scratch = await mkdtemp(path.join(process.env.RUNNER_TEMP ?? os.tmpdir(), 'harlen-prepared-'));
       const prepared = path.join(scratch, 'content');
@@ -56,6 +66,11 @@ if (command === 'prepare') {
     },
     deploy: (sha: string) => publisher.deploy(sha),
   };
+  const event = command === 'request' ? JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH!, 'utf8')) : undefined;
+  const payload = JSON.parse(event?.inputs?.payload ?? 'null');
+  if (payload?.action?.name === 'rotate-default-passwords') {
+    requireRotationActor(process.env.GITHUB_ACTOR, process.env.GITHUB_TRIGGERING_ACTOR);
+  }
   await reconcilePending(state, hooks);
   if (command === 'resume-push') {
     const { before, after } = await readResumePush(process.env.GITHUB_EVENT_PATH!);
@@ -79,15 +94,13 @@ if (command === 'prepare') {
     }
   } else {
     // A pending operation may have been deployed successfully even if this rerun's request has expired.
-    const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH!, 'utf8'));
-    const payload = JSON.parse(event.inputs?.payload ?? 'null');
     const request = parseControl(payload, (entryPath) => {
       // Pages CMS may provide only the entry path. Pin the lookup to the GitHub dispatch revision.
       const dispatchRevision = process.env.GITHUB_SHA;
       requireValue(dispatchRevision && /^[0-9a-f]{40}$/.test(dispatchRevision), 'Missing dispatch revision');
       git(privateRoot, ['merge-base', '--is-ancestor', dispatchRevision, 'HEAD']);
       return JSON.parse(git(privateRoot, ['show', dispatchRevision + ':' + entryPath]));
-    });
+    }, (requestId) => state.requests[requestId] === 'completed');
     git(privateRoot, ['diff','--exit-code','HEAD','--','posts','media']);
     const source = request.articleId ? (await scanSources(privateRoot)).find((item) => item.id === request.articleId) : undefined;
     let saved: SavedSource | undefined;
@@ -105,7 +118,13 @@ if (command === 'prepare') {
       }
       if (request.operation === 'restore') await loadSnapshot(privateRoot, source.id, request.restoreSnapshot!);
     }
-    await runTransaction(state, request, saved, hooks, configuredPassword);
+    if (request.operation === 'rotate-default-passwords') {
+      requireValue(isValidPassphrase(defaultPassword) && isValidPassphrase(resumeKey) && resumeKey !== defaultPassword,
+        'Rotation requires distinct valid resume and article passphrases in private Actions Secrets');
+      await runTransaction(state, request, undefined, hooks, defaultPassword, 'default');
+    } else {
+      await runTransaction(state, request, saved, hooks, overridePassword ?? defaultPassword, overridePassword ? 'override' : 'default');
+    }
     console.log('Exact public deployment confirmed and private online state reconciled.');
   }
 } else if (command === 'sync-local') {

@@ -1,12 +1,21 @@
 import { validateResumeDocument, type ResumeDocument } from './resume-dsl.ts';
+import { isValidPassphrase } from './passphrase.ts';
 
-/** Protect the owner identity and optional full resume as a revision-bound envelope. */
-export interface ResumeOwnerEnvelope {
-  version: 2;
+const kdfIterations = 600_000;
+
+interface ResumeOwnerCiphertext {
   algorithm: 'AES-GCM';
   iv: string;
   ciphertext: string;
 }
+
+interface ResumeOwnerPassphraseEnvelope extends ResumeOwnerCiphertext {
+  version: 3;
+  kdf: { name: 'PBKDF2'; hash: 'SHA-256'; iterations: typeof kdfIterations; salt: string };
+}
+
+/** Protect the owner identity and optional full resume as a revision-bound envelope. */
+export type ResumeOwnerEnvelope = (ResumeOwnerCiphertext & { version: 2 }) | ResumeOwnerPassphraseEnvelope;
 
 export interface ResumeOwner {
   name: string;
@@ -23,9 +32,10 @@ const maxFontBytes = 12 * 1024 * 1024;
 const maxDocumentBytes = 3 * 1024 * 1024;
 const maxOwnerBytes = 2 * Math.ceil(maxFontBytes * 4 / 3) + maxDocumentBytes + 1024;
 export const maxResumeOwnerAssetBytes = 48 * 1024 * 1024;
+const invalidOwner = 'Invalid resume owner credentials or envelope';
 
 function check(value: unknown): asserts value {
-  if (!value) throw new Error('Invalid resume owner credentials or envelope');
+  if (!value) throw new Error(invalidOwner);
 }
 
 function encode(bytes: Uint8Array): string {
@@ -72,19 +82,44 @@ function normalizePhone(value: string): string {
   return phone;
 }
 
-async function importKey(value: string, usage: KeyUsage): Promise<CryptoKey> {
+async function importLegacyKey(value: string): Promise<CryptoKey> {
   const bytes = decode(value, 32);
   check(value.length === 43 && bytes.length === 32);
   try {
-    return await crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, [usage]);
+    return await crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['decrypt']);
   } finally {
     bytes.fill(0);
   }
 }
 
-function additionalData(revision: string): Uint8Array<ArrayBuffer> {
+async function deriveKey(value: string, salt: Uint8Array<ArrayBuffer>, usage: 'encrypt' | 'decrypt'): Promise<CryptoKey> {
+  check(isValidPassphrase(value));
+  const bytes = encoder.encode(value);
+  let material: CryptoKey;
+  try {
+    material = await crypto.subtle.importKey('raw', bytes, 'PBKDF2', false, ['deriveKey']);
+  } finally {
+    bytes.fill(0);
+  }
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', hash: 'SHA-256', iterations: kdfIterations, salt },
+    material,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    [usage],
+  );
+}
+
+function readSalt(kdf: ResumeOwnerPassphraseEnvelope['kdf']): Uint8Array<ArrayBuffer> {
+  check(kdf?.name === 'PBKDF2' && kdf.hash === 'SHA-256' && kdf.iterations === kdfIterations);
+  const salt = decode(kdf.salt, 16);
+  check(salt.length === 16);
+  return salt;
+}
+
+function additionalData(version: ResumeOwnerEnvelope['version'], revision: string): Uint8Array<ArrayBuffer> {
   check(revisionPattern.test(revision));
-  return encoder.encode(`harlen-resume:owner:v2:${revision}`);
+  return encoder.encode(`harlen-resume:owner:v${version}:${revision}`);
 }
 
 function validateName(name: unknown): asserts name is string {
@@ -101,38 +136,53 @@ function validateFull(full: NonNullable<ResumeOwner['full']>): void {
   validateResumeDocument(full.document, { allowPrivateText: true });
 }
 
-export async function encryptResumeOwner(owner: ResumeOwner, key: string, revision: string): Promise<ResumeOwnerEnvelope> {
-  const aad = additionalData(revision);
-  validateName(owner.name);
-  if (owner.full !== undefined) validateFull(owner.full);
-  const cryptoKey = await importKey(key, 'encrypt');
-  const plaintext = encoder.encode(JSON.stringify({ name: owner.name, phone: normalizePhone(owner.phone), full: owner.full }));
-  const iv = crypto.getRandomValues(new Uint8Array(12));
+export async function encryptResumeOwner(owner: ResumeOwner, passphrase: string, revision: string): Promise<ResumeOwnerPassphraseEnvelope> {
+  let plaintext: Uint8Array<ArrayBuffer> | undefined;
   try {
+    const aad = additionalData(3, revision);
+    validateName(owner.name);
+    if (owner.full !== undefined) validateFull(owner.full);
+    plaintext = encoder.encode(JSON.stringify({ name: owner.name, phone: normalizePhone(owner.phone), full: owner.full }));
     check(plaintext.length <= maxOwnerBytes);
-    const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aad, tagLength: 128 }, cryptoKey, plaintext);
-    return { version: 2, algorithm: 'AES-GCM', iv: encode(iv), ciphertext: encode(new Uint8Array(ciphertext)) };
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await deriveKey(passphrase, salt, 'encrypt');
+    const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aad, tagLength: 128 }, key, plaintext);
+    return {
+      version: 3,
+      algorithm: 'AES-GCM',
+      kdf: { name: 'PBKDF2', hash: 'SHA-256', iterations: kdfIterations, salt: encode(salt) },
+      iv: encode(iv),
+      ciphertext: encode(new Uint8Array(ciphertext)),
+    };
+  } catch {
+    throw new Error(invalidOwner);
   } finally {
-    plaintext.fill(0);
+    plaintext?.fill(0);
   }
 }
 
-export async function decryptResumeOwner(envelope: ResumeOwnerEnvelope, key: string, revision: string): Promise<ResumeOwner> {
-  const aad = additionalData(revision);
-  check(envelope && envelope.version === 2 && envelope.algorithm === 'AES-GCM');
-  const iv = decode(envelope.iv, 12);
-  const ciphertext = decode(envelope.ciphertext, maxOwnerBytes + 16);
-  check(iv.length === 12 && ciphertext.length >= 17);
-  const cryptoKey = await importKey(key, 'decrypt');
-  const plaintext = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: aad, tagLength: 128 }, cryptoKey, ciphertext));
+export async function decryptResumeOwner(envelope: ResumeOwnerEnvelope, passphrase: string, revision: string): Promise<ResumeOwner> {
+  let plaintext: Uint8Array<ArrayBuffer> | undefined;
   try {
+    check(envelope && (envelope.version === 2 || envelope.version === 3) && envelope.algorithm === 'AES-GCM');
+    const aad = additionalData(envelope.version, revision);
+    const iv = decode(envelope.iv, 12);
+    const ciphertext = decode(envelope.ciphertext, maxOwnerBytes + 16);
+    check(iv.length === 12 && ciphertext.length >= 17);
+    const key = envelope.version === 2
+      ? await importLegacyKey(passphrase)
+      : await deriveKey(passphrase, readSalt(envelope.kdf), 'decrypt');
+    plaintext = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: aad, tagLength: 128 }, key, ciphertext));
     const owner = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plaintext)) as ResumeOwner;
     validateName(owner.name);
     check(normalizePhone(owner.phone) === owner.phone);
     if (owner.full !== undefined) validateFull(owner.full);
     check(Object.keys(owner).length === (owner.full === undefined ? 2 : 3));
     return owner;
+  } catch {
+    throw new Error(invalidOwner);
   } finally {
-    plaintext.fill(0);
+    plaintext?.fill(0);
   }
 }

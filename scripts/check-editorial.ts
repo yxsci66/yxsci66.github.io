@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -49,7 +48,7 @@ try {
   const payload = await encryptProtectedArticle({ version: 1, id, title: 'Encrypted fixture', description: '', pubDate: '2026-10-23', tags: [], html: '<p>Fixture</p>', assets: [] }, 'editorial-fixture-password');
   writeFileSync(resolve(mixed, `public/locked-assets/${id}.json`), JSON.stringify(payload), 'utf8');
   writeFileSync(resolve(empty, 'protected.json'), '[]', 'utf8');
-  const resumeKey = randomBytes(32).toString('base64url');
+  const resumeKey = '样例导出口令🦉器';
   const resume = parseResumeSource([
     '---', 'resumeVersion: 1', 'publish: true', 'ownerPhone: "199-0000-0000"', 'publicName: Example Engineer', '---',
     '# 示例工程师 · Agent 全栈工程师', '', '[fixture@example.test](mailto:fixture@example.test)', '',

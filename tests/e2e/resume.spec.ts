@@ -55,7 +55,8 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
     try {
       const page = await context.newPage();
       await page.goto('/resume/owner/');
-      await expect(page.getByLabel('导出密钥')).toBeDisabled();
+      await expect(page.getByLabel('导出口令')).toBeDisabled();
+      await expect(page.getByLabel('导出口令')).toHaveAttribute('maxlength', '512');
       await expect(page.getByRole('button', { name: '解锁', exact: true })).toBeDisabled();
       expect(await page.evaluate(() => {
         const form = document.querySelector<HTMLFormElement>('#resume-unlock')!;
@@ -67,6 +68,22 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
     } finally { await context.close(); }
   });
 
+  test('the owner form rejects a mismatch between asset and envelope versions', async ({ page }) => {
+    await page.route('**/resume-assets/owner.json?revision=*', async (route) => {
+      const response = await route.fetch();
+      const asset = await response.json();
+      await route.fulfill({ response, json: { ...asset, version: 2 } });
+    });
+    await page.goto('/resume/owner/');
+    const input = page.getByLabel('导出口令');
+    await input.fill(key!);
+    await page.getByRole('button', { name: '解锁', exact: true }).click();
+    await expect(page.getByRole('status')).toContainText('无法解锁');
+    await expect(input).toHaveValue('');
+    await expect(page.getByRole('button', { name: '下载 PDF', exact: true })).toHaveCount(0);
+    expect(await page.content()).not.toContain(phone);
+  });
+
   test('wrong key reveals nothing; correct unlock downloads one-page selectable CJK PDF and relocks cleanly', async ({ page }) => {
     test.setTimeout(90000);
     const requests: { url: string; body: string | null }[] = [];
@@ -76,7 +93,7 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
     await expect(page.getByRole('button', { name: '下载 PDF', exact: true })).toHaveCount(0);
     expect(await page.content()).not.toContain(phone);
     expect(requests.some(request => /\.ttf(?:$|\?)/.test(request.url))).toBe(false);
-    const input = page.getByLabel('导出密钥');
+    const input = page.getByLabel('导出口令');
     await input.fill('wrong-key');
     await page.getByRole('button', { name: '解锁', exact: true }).click();
     await expect(page.getByRole('status')).toContainText('无法解锁');
@@ -85,6 +102,10 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
     await expect(page.getByRole('switch', { name: '隐藏内容块', exact: true })).toHaveCount(0);
     expect(await page.content()).not.toContain(phone);
 
+    await input.fill(` ${key!} `);
+    await page.getByRole('button', { name: '解锁', exact: true }).click();
+    await expect(page.getByRole('status')).toContainText('无法解锁');
+    await expect(input).toHaveValue('');
     await input.fill(key!);
     await page.getByRole('button', { name: '解锁', exact: true }).click();
     await expect(page.locator('.resume-contact')).toContainText(phone);
@@ -144,7 +165,7 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
     const hiddenEntry = page.getByRole('link', { name: 'HiddenEntryCanary', exact: true });
     const filteredHeading = page.getByRole('heading', { name: '主要工作经历', exact: true });
     const fullHeading = page.getByRole('heading', { name: '工作经历', exact: true });
-    const input = page.getByLabel('导出密钥');
+    const input = page.getByLabel('导出口令');
     const unlock = page.getByRole('button', { name: '解锁', exact: true });
     await expect(hide).toHaveCount(0);
     await input.fill(key!);
