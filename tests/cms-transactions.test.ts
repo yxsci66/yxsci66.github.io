@@ -82,3 +82,28 @@ test('resume releases retain article snapshots and only promote the resume after
   assert.equal(state.resumeRevision, null);
   assert.equal(state.articles[id].snapshot, 'existing-article');
 });
+
+test('configured passwords apply to first password publication and update the live snapshot only', async () => {
+  assert.ok(engine);
+  const state = engine.emptyState();
+  const hooks = { persist: async () => {}, createRelease: async () => 'd'.repeat(40), deploy: async () => 'success' as const };
+  const saved = { sourceRevision: 'source-A', snapshot: 'snapshot-1', visibility: 'password' as const };
+  const first = 'fixture-default-9VGJYE';
+  const second = 'fixture-override-WVSC7';
+  await engine.runTransaction(state, baseRequest, saved, hooks, first);
+  assert.equal(state.access[id], first);
+  const update = { ...baseRequest, requestId: 'apply', operation: 'apply-password' as const, expectedSequence: 1 };
+  const unpublished = { ...saved, snapshot: 'unpublished', visibility: 'public' as const };
+  await assert.rejects(engine.runTransaction(state, update, unpublished, hooks), /No article or default password is configured/);
+  await assert.rejects(engine.runTransaction(state, update, unpublished, hooks, 'short'), /at least 16/);
+  await engine.runTransaction(state, update, unpublished, hooks, second);
+  assert.equal(state.access[id], second);
+  assert.equal(state.articles[id].snapshot, 'snapshot-1');
+  assert.equal(state.articles[id].visibility, 'password');
+  assert.deepEqual(state.articles[id].history, ['snapshot-1']);
+  await engine.runTransaction(state, { ...baseRequest, requestId: 'republish', expectedSequence: 2 }, saved, hooks, first);
+  assert.equal(state.access[id], second);
+  await assert.rejects(engine.runTransaction(state, { ...update, requestId: 'apply-failed', expectedSequence: 3 }, unpublished,
+    { ...hooks, deploy: async () => 'failure' as const }, first));
+  assert.equal(state.access[id], second);
+});

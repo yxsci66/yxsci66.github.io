@@ -115,7 +115,7 @@ export async function syncIndexes(root: string, state: Ledger, authoritative = t
       catch { slug = ''; }
     }
     await writeJson(path.join(root, 'manage', `${source.id}.json`), {
-      articleId: source.id, title: source.title.slice(0, 500), slug, sourceBlob: source.sourceBlob, sourceRevision: source.sourceRevision,
+      articleId: source.id, title: source.title.slice(0, 500), slug, passwordSecretName: 'ARTICLE_PASSWORD_' + source.id.replaceAll('-', '_').toUpperCase(), sourceBlob: source.sourceBlob, sourceRevision: source.sourceRevision,
       sequence: live?.sequence ?? 0, online: Boolean(live?.snapshot), publishedVisibility: live?.visibility ?? 'private',
       currentSnapshot: live?.snapshot ?? '', snapshots: (live?.history ?? []).slice(-20), onlineReleaseSha: state.onlineReleaseSha ?? '',
       pending: state.pending?.candidate.articles[source.id]?.sequence !== undefined,

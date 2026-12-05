@@ -21,3 +21,12 @@ test('repository rebuild accepts the actual Pages CMS repo context without any a
   const root = { ...payload(), action: { name: 'rebuild' }, context: { type: 'repo' } };
   assert.equal(control.parseControl(root).operation, 'rebuild');
 });
+
+test('apply-password has no credential input in the Pages CMS action', () => {
+  assert.ok(control);
+  const update = payload();
+  update.action.name = 'apply-password';
+  assert.equal(control.parseControl(update).operation, 'apply-password');
+  update.inputs = { password: 'do-not-accept-password-via-action' };
+  assert.throws(() => control.parseControl(update), /does not accept inputs/);
+});

@@ -15,6 +15,10 @@ import { prepareResume, readResumeBlob, readResumePush, resumeBlob } from './res
 const codeRoot = fileURLToPath(new URL('../../', import.meta.url));
 const privateRoot = path.resolve(process.env.HARLEN_PRIVATE_ROOT ?? process.argv[3] ?? '');
 const command = process.argv[2];
+// Keep resolved repository secrets in this process only, away from subprocess environments.
+const configuredPassword = process.env.ARTICLE_PASSWORD_OVERRIDE || process.env.ARTICLE_PASSWORD_DEFAULT || undefined;
+delete process.env.ARTICLE_PASSWORD_OVERRIDE;
+delete process.env.ARTICLE_PASSWORD_DEFAULT;
 const resumeKey = process.env.RESUME_EXPORT_KEY;
 requireValue(process.env.HARLEN_PRIVATE_ROOT || process.argv[3], 'HARLEN_PRIVATE_ROOT is required');
 if (command === 'sync' || command === 'request' || command === 'resume-push') refreshCheckout(privateRoot);
@@ -95,7 +99,7 @@ if (command === 'prepare') {
       }
       if (request.operation === 'restore') await loadSnapshot(privateRoot, source.id, request.restoreSnapshot!);
     }
-    await runTransaction(state, request, saved, hooks);
+    await runTransaction(state, request, saved, hooks, configuredPassword);
     console.log('Exact public deployment confirmed and private online state reconciled.');
   }
 } else if (command === 'sync-local') {

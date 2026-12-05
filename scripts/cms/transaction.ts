@@ -6,7 +6,7 @@ export interface LiveArticle { sequence: number; snapshot: string | null; visibi
 export interface Candidate { articles: Record<string, LiveArticle>; access: Record<string, string>; resumeRevision?: string | null }
 export interface Pending { requestId: string; candidate: Candidate; createdAt: string; releaseSha?: string }
 export interface Ledger extends Candidate { version: 1; requests: Record<string, 'pending' | 'completed' | 'failed'>; pending?: Pending; onlineReleaseSha?: string }
-export interface Operation { requestId: string; operation: 'publish' | 'withdraw' | 'rotate-password' | 'restore' | 'rebuild' | 'resume'; resumeRevision?: string | null; articleId?: string; expectedSequence?: number; expectedSource?: string; restoreSnapshot?: string }
+export interface Operation { requestId: string; operation: 'publish' | 'withdraw' | 'apply-password' | 'rotate-password' | 'restore' | 'rebuild' | 'resume'; resumeRevision?: string | null; articleId?: string; expectedSequence?: number; expectedSource?: string; restoreSnapshot?: string }
 export interface SavedSource { sourceRevision: string; snapshot?: string; visibility: Visibility }
 export interface TransactionHooks { persist(state: Ledger): Promise<void>; createRelease(candidate: Candidate): Promise<string>; deploy(sha: string): Promise<'success' | 'failure'> }
 export const emptyState = (): Ledger => ({ version: 1, articles: {}, access: {}, requests: {} });
@@ -32,7 +32,19 @@ export async function reconcilePending(state: Ledger, hooks: TransactionHooks): 
   requireValue(result === 'success', 'Previous deployment failed; online state retained');
 }
 
-export async function runTransaction(state: Ledger, request: Operation, source: SavedSource | undefined, hooks: TransactionHooks): Promise<void> {
+function validateConfiguredPassword(password: string): string {
+  requireValue(password.length >= 16 && password.length <= 256 && password === password.trim() && !/[\x00-\x1f\x7f]/.test(password),
+    'Configured password must be at least 16 and at most 256 characters, without surrounding whitespace or control characters');
+  return password;
+}
+
+export async function runTransaction(
+  state: Ledger,
+  request: Operation,
+  source: SavedSource | undefined,
+  hooks: TransactionHooks,
+  configuredPassword?: string,
+): Promise<void> {
   requireValue(!state.pending, 'Reconcile pending deployment first');
   requireValue(/^[a-zA-Z0-9_-]{1,120}$/.test(request.requestId) && !state.requests[request.requestId], 'Duplicate or invalid request');
   const candidate: Candidate = structuredClone<Candidate>({ articles: state.articles, access: state.access, ...(state.resumeRevision === undefined ? {} : { resumeRevision: state.resumeRevision }) });
@@ -53,9 +65,18 @@ export async function runTransaction(state: Ledger, request: Operation, source: 
         next.snapshot = source.visibility === 'private' ? null : source.snapshot;
         next.visibility = source.visibility;
         if (!next.history.includes(source.snapshot)) next.history.push(source.snapshot);
-        if (next.visibility === 'password' && !candidate.access[id]) candidate.access[id] = randomBytes(16).toString('base64url');
+        if (next.visibility === 'password' && !candidate.access[id]) {
+          candidate.access[id] = configuredPassword === undefined
+            ? randomBytes(16).toString('base64url')
+            : validateConfiguredPassword(configuredPassword);
+        }
         break;
       case 'withdraw': next.snapshot = null; break;
+      case 'apply-password':
+        requireValue(next.snapshot && next.visibility === 'password', 'Only a published password article can apply a configured password');
+        requireValue(configuredPassword !== undefined, 'No article or default password is configured');
+        candidate.access[id] = validateConfiguredPassword(configuredPassword);
+        break;
       case 'rotate-password':
         requireValue(next.snapshot && next.visibility === 'password', 'Only a published password article can rotate');
         candidate.access[id] = randomBytes(16).toString('base64url');
