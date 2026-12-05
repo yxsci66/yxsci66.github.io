@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -15,7 +16,7 @@ export interface PublishedInput { snapshot: Snapshot; visibility: Visibility; pa
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export const digest = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
 export function requireValue(condition: unknown, message: string): asserts condition { if (!condition) throw new Error(message); }
-const mimeTypes: Record<string, string> = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.pdf': 'application/pdf', '.txt': 'text/plain', '.zip': 'application/zip', '.mp4': 'video/mp4' };
+const mimeTypes: Record<string, string> = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.pdf': 'application/pdf', '.txt': 'text/plain', '.zip': 'application/zip', '.mp4': 'video/mp4', '.vtt': 'text/vtt' };
 export function safeRelative(value: string): string {
   requireValue(typeof value === 'string' && value.length > 0 && !/[\\\x00-\x1f?#%:]/.test(value), 'Invalid relative path');
   requireValue(!value.startsWith('/') && !value.split('/').some((part) => !part || part === '.' || part === '..' || part.startsWith('.')), 'Unsafe path');
@@ -88,39 +89,40 @@ function mediaReferences(body: string, mode: 'draft' | 'public' | 'protected'): 
   const protectedMode = mode === 'protected';
   const strict = mode !== 'draft';
   const urls = new Set<string>();
-  const observe = (url: string | undefined, isImage: boolean) => {
+  const observe = (url: string | undefined, kind: 'link' | 'image' | 'track' = 'link') => {
     if (!url) return;
     const clean = url.split(/[?#]/)[0];
     const extension = path.posix.extname(clean).toLowerCase();
-    const media = isImage || clean.startsWith('/media/') || clean.startsWith('/images/') || Boolean(mimeTypes[extension]);
+    const media = kind !== 'link' || clean.startsWith('/media/') || clean.startsWith('/images/') || Boolean(mimeTypes[extension]);
     if (!media) {
       if (protectedMode && extension && !/^https?:\/\//.test(clean)) throw new Error('Unsupported protected attachment');
       return;
     }
     if (/^(?:https?:|data:|\/\/)/i.test(url)) { requireValue(!protectedMode, 'External protected media is forbidden'); return; }
-    const local = !/[?#%]/.test(url) && (url.startsWith('/media/') || url.startsWith('/images/'));
-    const supported = Boolean(mimeTypes[extension]);
+    const local = !/[?#%]/.test(url) && (url.startsWith('/media/') || (extension !== '.vtt' && url.startsWith('/images/')));
+    const supported = kind === 'track' ? extension === '.vtt' : Boolean(mimeTypes[extension]);
     if (!strict && (!local || !supported)) return;
     requireValue(local, 'Media must use a private media path');
     requireValue(supported, 'Unsupported media type');
-    requireValue(!(protectedMode && extension === '.mp4'), 'Unsupported protected attachment');
+    requireValue(!(protectedMode && (extension === '.mp4' || extension === '.vtt')), 'Unsupported protected attachment');
     try { safeRelative(url.slice(1)); }
     catch (error) { if (strict) throw error; return; }
     urls.add(url);
   };
-  marked.walkTokens(marked.lexer(body), (token) => { if (token.type === 'image' || token.type === 'link') observe(token.href as string, token.type === 'image'); });
+  marked.walkTokens(marked.lexer(body), (token) => { if (token.type === 'image' || token.type === 'link') observe(token.href as string, token.type); });
   sanitizeHtml(marked.parse(body, { async: false }) as string, {
     allowedTags: false, allowedAttributes: false,
     transformTags: { '*': (tagName, attribs) => {
-      if (['video', 'audio', 'source', 'iframe', 'object', 'embed'].includes(tagName) && protectedMode) throw new Error('Unsupported protected embed');
-      if (tagName === 'img') observe(attribs.src, true);
+      if (['video', 'audio', 'source', 'track', 'iframe', 'object', 'embed'].includes(tagName) && protectedMode) throw new Error('Unsupported protected embed');
+      if (tagName === 'img') observe(attribs.src, 'image');
       if (tagName === 'video') {
-        observe(attribs.src, false);
-        observe(attribs.poster, true);
+        observe(attribs.src);
+        observe(attribs.poster, 'image');
       }
-      if (tagName === 'source') observe(attribs.src, false);
+      if (tagName === 'source') observe(attribs.src);
+      if (tagName === 'track') observe(attribs.src, 'track');
       if (tagName === 'img' && attribs.srcset && protectedMode) throw new Error('Protected srcset is not supported');
-      if (tagName === 'a') observe(attribs.href, false);
+      if (tagName === 'a') observe(attribs.href);
       return { tagName, attribs };
     } },
     allowVulnerableTags: true,
@@ -136,9 +138,16 @@ export function articleMediaPaths(body: string): string[] {
   return [...new Set(mediaReferences(body, 'draft').map(mediaSourcePath))].sort();
 }
 
+function hasWebVttSignature(bytes: Buffer): boolean {
+  if (!isUtf8(bytes) || bytes.includes(0)) return false;
+  const header = bytes.toString('utf8').split(/[\r\n]/, 1)[0];
+  return /^\uFEFF?WEBVTT(?:[\t ][^\r\n]*)?$/.test(header) && !header.includes('-->');
+}
+
 function validateMedia(bytes: Buffer, mime: string): void {
   const head = bytes.subarray(0, 12);
   const valid = mime === 'text/plain' ? !bytes.includes(0) && !/^\s*(?:<!doctype\s+html|<html|<script)/i.test(bytes.toString('utf8'))
+    : mime === 'text/vtt' ? hasWebVttSignature(bytes)
     : mime === 'image/png' ? head.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]))
     : mime === 'image/jpeg' ? head[0] === 255 && head[1] === 216 && head[2] === 255
     : mime === 'image/gif' ? /^GIF8[79]a/.test(head.toString())

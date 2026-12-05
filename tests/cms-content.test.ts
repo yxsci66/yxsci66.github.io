@@ -63,6 +63,73 @@ test('public MP4 embeds pin their sources and posters, while protected articles 
   await assert.rejects(() => cms.createSnapshot(raw('public', '<video src="/media/demo.mp4"></video>'), root), /Media signature/);
 });
 
+test('public MP4 embeds pin the exact bytes of their local WebVTT tracks', async () => {
+  assert.ok(cms);
+  const root = await fixture();
+  const captions = Buffer.from('\uFEFFWEBVTT\r\n\r\n00:00.000 --> 00:01.000\r\n中文字幕\r\n');
+  await writeFile(path.join(root, 'media', 'demo.mp4'), Buffer.from('00000018667479706d703432000000006d70343269736f6d', 'hex'));
+  await writeFile(path.join(root, 'media', 'demo.zh.vtt'), captions);
+  const body = '<video controls><source src="/media/demo.mp4" type="video/mp4"><track src="/media/demo.zh.vtt" kind="subtitles" srclang="zh-CN" label="简体中文"></video>';
+  assert.deepEqual(cms.articleMediaPaths(body), ['media/demo.mp4', 'media/demo.zh.vtt']);
+  const snapshot = await cms.createSnapshot(raw('public', body), root);
+  const track = snapshot.media.find((item) => item.url === '/media/demo.zh.vtt');
+  assert.ok(track);
+  assert.equal(track.mime, 'text/vtt');
+  assert.deepEqual(Buffer.from(track.dataBase64, 'base64'), captions);
+  await writeFile(path.join(root, 'media', 'demo.zh.vtt'), 'WEBVTT\n\nUnpublished revision\n');
+
+  const output = path.join(root, 'output');
+  await cms.preparePublished([{ snapshot, visibility: 'public' }], output);
+  const { copyPreparedAssets } = await import('../scripts/site-output.ts');
+  const dist = path.join(root, 'dist');
+  await mkdir(dist);
+  copyPreparedAssets(output, dist);
+  assert.deepEqual(await readFile(path.join(dist, 'media', 'demo.zh.vtt')), captions);
+  assert.match(await readFile(path.join(output, 'posts', 'old-slug.md'), 'utf8'), /<track src="\/media\/demo\.zh\.vtt" kind="subtitles"/);
+});
+
+test('publishing local caption tracks requires a WebVTT file under the media path', async () => {
+  assert.ok(cms);
+  const root = await fixture();
+  await writeFile(path.join(root, 'media', 'captions.txt'), 'plain text');
+  for (const url of ['/captions.vtt', '/images/captions.vtt', '/media/../captions.vtt', '/media/captions.txt']) {
+    await assert.rejects(() => cms.createSnapshot(raw('public', `<track src="${url}">`), root), /Media must use a private media path|Unsupported media type|Unsafe path/, url);
+  }
+});
+
+test('publication rejects WebVTT with an invalid header or encoding', async () => {
+  assert.ok(cms);
+  const root = await fixture();
+  const captionFile = path.join(root, 'media', 'demo.vtt');
+  for (const malformed of ['<html>not captions</html>', 'WEBVTTwrong\n\n', 'WEBVTT invalid --> header\n\n', 'WEBVTT\n\n\x00', Buffer.concat([Buffer.from('WEBVTT\n\n'), Buffer.from([0xc3, 0x28])])]) {
+    await writeFile(captionFile, malformed);
+    await assert.rejects(() => cms.createSnapshot(raw('public', '<track src="/media/demo.vtt">'), root), /Media signature/);
+  }
+});
+
+test('password publication rejects caption embeds and attachments, including on restore', async () => {
+  assert.ok(cms);
+  const root = await fixture();
+  await writeFile(path.join(root, 'media', 'demo.vtt'), 'WEBVTT\n\n00:00.000 --> 00:01.000\nPrivate caption\n');
+  const track = '<track src="/media/demo.vtt">';
+  await assert.rejects(() => cms.createSnapshot(raw('password', track), root), /Unsupported protected embed/);
+  await assert.rejects(() => cms.createSnapshot(raw('password', '[captions](/media/demo.vtt)'), root), /Unsupported protected attachment/);
+  const snapshot = await cms.createSnapshot(raw('public', track), root);
+  await assert.rejects(() => cms.preparePublished([{ snapshot, visibility: 'password', password: 'test-password' }], path.join(root, 'restored')), /Unsupported protected embed/);
+});
+
+test('private visibility exports no caption media or post', async () => {
+  assert.ok(cms);
+  const root = await fixture();
+  await writeFile(path.join(root, 'media', 'demo.vtt'), 'WEBVTT\n\n00:00.000 --> 00:01.000\nPrivate caption\n');
+  const snapshot = await cms.createSnapshot(raw('public', '<track src="/media/demo.vtt">'), root);
+  assert.ok(snapshot.media.some((item) => item.url === '/media/demo.vtt'));
+  const output = path.join(root, 'private');
+  await cms.preparePublished([{ snapshot, visibility: 'private' }], output);
+  assert.deepEqual(await readdir(path.join(output, 'posts')), []);
+  assert.deepEqual(await readdir(path.join(output, 'public')), []);
+});
+
 test('protected export rejects missing/external media, executable attachments and public shared bytes', async () => {
   assert.ok(cms);
   const root = await fixture();

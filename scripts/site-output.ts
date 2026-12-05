@@ -56,7 +56,7 @@ export function copyPreparedAssets(prepared: string, directory: string): void {
       if (!entry.isFile()) throw new Error('Prepared assets must be regular files');
       const name = relative(source, path).split(sep).join('/');
       const resumeAsset = resume && resumeAssets.some(asset => name === `resume-assets/${asset}`);
-      const allowed = resumeAsset || /^media\/(?:[\w-]+\/)*[\w.-]+\.(?:jpe?g|png|webp|gif|pdf|txt|zip|mp4)$/i.test(name) || /^locked-assets\/[0-9a-f-]{36}\.json$/i.test(name);
+      const allowed = resumeAsset || /^media\/(?:[\w-]+\/)*[\w.-]+\.(?:jpe?g|png|webp|gif|pdf|txt|zip|mp4|vtt)$/i.test(name) || /^locked-assets\/[0-9a-f-]{36}\.json$/i.test(name);
       const destination = resolve(root, name);
       if (!allowed || !inside(root, destination) || seen.has(destination.toLowerCase())) throw new Error('Unexpected prepared asset path');
       seen.add(destination.toLowerCase());

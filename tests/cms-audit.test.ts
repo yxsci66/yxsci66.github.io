@@ -26,6 +26,21 @@ test('release export refuses source/configuration files and temporary discovery 
     await assert.rejects(() => audit.sealOutput(root));
   }
 });
+test('release audit seals caption bytes only within the public media directory', async () => {
+  assert.ok(audit);
+  const root = await fixture();
+  const captions = 'WEBVTT\n\n00:00.000 --> 00:01.000\nTest captions\n';
+  const media = path.join(root, 'media', 'demos');
+  await mkdir(media, { recursive: true });
+  const track = path.join(media, 'demo.vtt');
+  await writeFile(track, captions);
+  await audit.sealOutput(root);
+  await audit.verifyOutput(root);
+  await writeFile(track, captions.replace('Test captions', 'Changed captions'));
+  await assert.rejects(() => audit.verifyOutput(root));
+  await writeFile(path.join(root, 'demo.vtt'), captions);
+  await assert.rejects(() => audit.sealOutput(root));
+});
 test('real Pagefind generated search files pass only under the search asset directory', async () => {
   assert.ok(audit);
   const { createIndex } = await import('pagefind');
