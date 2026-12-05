@@ -2,7 +2,7 @@
 <strong>行为评审工作台 系列导航</strong>
 <div style="display:flex;flex-wrap:wrap;gap:.25rem 1.15rem;margin-top:.3rem;">
 <span aria-current="page" style="font-weight:700;">产品入门 · 中文化验收（本篇）</span>
-<a href="/blog/workbench-bulk-change-preview/">工单实战 · 批量预览</a>
+<a href="/blog/workbench-bulk-change-preview/">工单实战 · 发布验收</a>
 <a href="/blog/behaviorlab-agent-architecture/">技术专题 · Agent 架构</a>
 </div>
 </nav>
@@ -23,7 +23,7 @@
 <h2 id="锁定交付再打开候选页面">锁定交付，再打开候选页面</h2>
 <p>评审人确认验收点后，可以锁定这一版。后续再改草稿，已经锁定的验收点和基线截图仍以当时保存的内容为准。工作台能把锁定版导成 ZIP，里面有研发交付说明、结构化评审记录、基线原图和离线预览。接手实现的人可以先读「已确认改动」，按截图和步骤找到要修改的位置。</p>
 <p>实现完成后，从原来的锁定版开一轮复验，填写候选服务地址。演示用的是预先准备好的候选服务。我回到 Chrome，打开它的交易首页，切换到简体中文，再刷新页面。</p>
-<p><img src="/media/behavior-review-workbench-after.png" alt="刷新后的候选交易首页，导航、筛选和交易列表仍显示简体中文"></p>
+<p><img src="/media/pro/behavior-review-workbench-after.png" alt="刷新后的候选交易首页，导航、筛选和交易列表仍显示简体中文"></p>
 <p>回到工作台，我把候选截图关联到这条验收点，打开前后对照，再记录结论。截图留住的是某一刻的页面。能否切换、刷新后是否还保留，需要评审人在浏览器里按步骤操作，再逐条记录通过、失败或阻塞。这里的「通过」对应这条行为标注和这一轮候选服务。</p>
 <p><img src="/media/behavior-review-workbench-review.png" alt="工作台中的基线和候选截图对照"></p>
 <p>如果有人隔一周问我“当时说的支持中文，到底验了什么”，现在可以打开那一版，把两步重新走一遍。原始问题、交付要求和最后看到的结果，都能在同一条验收点上找到。</p>
