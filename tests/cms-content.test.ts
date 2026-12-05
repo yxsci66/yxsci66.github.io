@@ -176,3 +176,18 @@ test('new articles get a title-based slug and retain it after publication', asyn
   await assert.rejects(() => cms.createSnapshot(draft.replace('title:', 'slug: restart\ntitle:'), root, first), /immutable/);
   await assert.rejects(() => cms.createSnapshot(raw(), root, undefined, new Set(['old-slug'])), /already in use/);
 });
+
+test('snapshot dates are exported as Shanghai calendar days after reading JSON', async () => {
+  assert.ok(cms);
+  const root = await fixture();
+  const saved = raw('password').replace('pubDate: 2022-06-20\n', 'pubDate: 2022-06-20T17:30:00.000Z\nupdatedDate: 2022-06-22T00:00:00.000Z\n');
+  const snapshot = JSON.parse(JSON.stringify(await cms.createSnapshot(saved, root)));
+  const protectedArticle = cms.renderProtected(snapshot);
+  assert.equal(protectedArticle.pubDate, '2022-06-21');
+  assert.equal(protectedArticle.updatedDate, '2022-06-22');
+  const out = path.join(root, 'prepared');
+  await cms.preparePublished([{ snapshot, visibility: 'public' }], out);
+  const markdown = await readFile(path.join(out, 'posts', 'old-slug.md'), 'utf8');
+  assert.match(markdown, /^pubDate: ['"]?2022-06-21['"]?$/m);
+  assert.match(markdown, /^updatedDate: ['"]?2022-06-22['"]?$/m);
+});
