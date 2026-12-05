@@ -1,3 +1,4 @@
+import { prepareBatch, takeBatchPasswords } from './batch.ts';
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -16,6 +17,7 @@ import { isValidPassphrase } from '../../src/lib/passphrase.ts';
 const codeRoot = fileURLToPath(new URL('../../', import.meta.url));
 const privateRoot = path.resolve(process.env.HARLEN_PRIVATE_ROOT ?? process.argv[3] ?? '');
 const command = process.argv[2];
+const batchPasswords = takeBatchPasswords();
 // Keep resolved repository secrets in this process only, away from subprocess environments.
 const overridePassword = process.env.ARTICLE_PASSWORD_OVERRIDE || undefined;
 const defaultPassword = process.env.ARTICLE_PASSWORD_DEFAULT || undefined;
@@ -118,7 +120,10 @@ if (command === 'prepare') {
       }
       if (request.operation === 'restore') await loadSnapshot(privateRoot, source.id, request.restoreSnapshot!);
     }
-    if (request.operation === 'rotate-default-passwords') {
+    if (request.operation === 'publish-batch') {
+      const batch = await prepareBatch(privateRoot, state, process.env.GITHUB_SHA, request.batchPath, batchPasswords);
+      await runTransaction(state, request, undefined, hooks, defaultPassword, 'default', batch);
+    } else if (request.operation === 'rotate-default-passwords') {
       requireValue(isValidPassphrase(defaultPassword) && isValidPassphrase(resumeKey) && resumeKey !== defaultPassword,
         'Rotation requires distinct valid resume and article passphrases in private Actions Secrets');
       await runTransaction(state, request, undefined, hooks, defaultPassword, 'default');

@@ -17,10 +17,21 @@ export type Operation = {
 } & ({
   operation: 'rotate-default-passwords'; expectedReleaseSha: string; targets: RotationTarget[];
 } | {
+  operation: 'publish-batch'; batchPath: string;
+  expectedReleaseSha?: never; targets?: never;
+} | {
   operation: 'publish' | 'withdraw' | 'apply-password' | 'rotate-password' | 'restore' | 'rebuild' | 'resume';
   expectedReleaseSha?: never; targets?: never;
 });
 export interface SavedSource { sourceRevision: string; snapshot?: string; visibility: Visibility }
+export interface BatchTarget {
+  articleId: string;
+  expectedSequence: number;
+  expectedSource: string;
+  visibility: Visibility;
+}
+export interface BatchSavedItem { source: SavedSource; password?: string }
+export interface PreparedBatch { targets: BatchTarget[]; saved: ReadonlyMap<string, BatchSavedItem> }
 export interface TransactionHooks {
   persist(state: Ledger): Promise<void>;
   createRelease(candidate: Candidate): Promise<string>;
@@ -78,6 +89,21 @@ function validateConfiguredPassword(password: string, kind: 'default' | 'overrid
   return password;
 }
 
+function applyPublishedSource(
+  access: Candidate['access'], id: string, article: LiveArticle, source: SavedSource,
+  password: string | undefined, kind: 'default' | 'override',
+): void {
+  requireValue(source.snapshot, 'Publish requires an immutable snapshot');
+  article.snapshot = source.visibility === 'private' ? null : source.snapshot;
+  article.visibility = source.visibility;
+  if (!article.history.includes(source.snapshot)) article.history.push(source.snapshot);
+  if (article.visibility === 'password' && !access[id]) {
+    access[id] = password === undefined
+      ? randomBytes(16).toString('base64url')
+      : validateConfiguredPassword(password, kind);
+  }
+}
+
 export async function runTransaction(
   state: Ledger,
   request: Operation,
@@ -85,6 +111,7 @@ export async function runTransaction(
   hooks: TransactionHooks,
   configuredPassword?: string,
   passwordKind: 'default' | 'override' = 'override',
+  batch?: PreparedBatch,
 ): Promise<void> {
   requireValue(!state.pending, 'Reconcile pending deployment first');
   // A runner may restart after the deploy checkpoint but before its live verification step.
@@ -115,6 +142,23 @@ export async function runTransaction(
     }
     // Consume all three sequences only after every target has passed its preconditions.
     for (const { articleId } of request.targets) state.articles[articleId].sequence = candidate.articles[articleId].sequence;
+  } else if (request.operation === 'publish-batch') {
+    requireValue(batch && batch.targets.length > 0 && batch.targets.length === batch.saved.size, 'Invalid prepared publication batch');
+    const seen = new Set<string>();
+    for (const target of batch.targets) {
+      const id = target.articleId;
+      requireValue(UUID.test(id) && !seen.has(id), 'Invalid or duplicate batch article ID');
+      seen.add(id);
+      const current = state.articles[id] ?? { sequence: 0, snapshot: null, visibility: 'private' as const, history: [] };
+      const saved = batch.saved.get(id);
+      requireValue(Number.isSafeInteger(current.sequence + 1) && target.expectedSequence === current.sequence, 'Stale batch operation sequence for ' + id);
+      requireValue(saved && target.expectedSource === saved.source.sourceRevision, 'Stale source precondition for ' + id);
+      requireValue(target.visibility === saved.source.visibility, 'Batch visibility changed for ' + id);
+      const next = structuredClone<LiveArticle>(current);
+      next.sequence++;
+      applyPublishedSource(candidate.access, id, next, saved.source, saved.password ?? configuredPassword, saved.password ? 'override' : passwordKind);
+      candidate.articles[id] = next;
+    }
   } else if (request.operation !== 'rebuild') {
     const id = request.articleId!;
     requireValue(UUID.test(id), 'Invalid article ID');
@@ -125,15 +169,7 @@ export async function runTransaction(
     next.sequence += 1;
     switch (request.operation) {
       case 'publish':
-        requireValue(source.snapshot, 'Publish requires an immutable snapshot');
-        next.snapshot = source.visibility === 'private' ? null : source.snapshot;
-        next.visibility = source.visibility;
-        if (!next.history.includes(source.snapshot)) next.history.push(source.snapshot);
-        if (next.visibility === 'password' && !candidate.access[id]) {
-          candidate.access[id] = configuredPassword === undefined
-            ? randomBytes(16).toString('base64url')
-            : validateConfiguredPassword(configuredPassword, passwordKind);
-        }
+        applyPublishedSource(candidate.access, id, next, source, configuredPassword, passwordKind);
         break;
       case 'withdraw': next.snapshot = null; break;
       case 'apply-password':
