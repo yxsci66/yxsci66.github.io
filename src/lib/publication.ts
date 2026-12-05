@@ -1,3 +1,14 @@
+const shanghaiArticleDate = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Shanghai',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+export function articleDateOnly(date: Date | string): string {
+  return shanghaiArticleDate.format(typeof date === 'string' ? new Date(date) : date);
+}
+
 export type Visibility = 'public' | 'unlisted' | 'password' | 'private';
 interface PublicationData { draft?: boolean; pubDate: Date; visibility?: string; commentsEnabled?: boolean }
 

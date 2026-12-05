@@ -1,3 +1,4 @@
+import { articleDateOnly } from '../../src/lib/publication.ts';
 import { isUtf8 } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
@@ -206,7 +207,7 @@ export function renderProtected(snapshot: Snapshot): ProtectedArticle {
   const meta = article.metadata;
   return { version: 1, id: article.id, title: String(meta.title), description: String(meta.description), html, tags: meta.tags as string[], ...(meta.category ? { category: String(meta.category) } : {}), pubDate: dateString(meta.pubDate), ...(meta.updatedDate ? { updatedDate: dateString(meta.updatedDate) } : {}), assets };
 }
-function dateString(value: unknown): string { return value instanceof Date ? value.toISOString().slice(0, 10) : String(value); }
+function dateString(value: unknown): string { return articleDateOnly(value instanceof Date ? value : String(value)); }
 export async function preparePublished(inputs: PublishedInput[], outputRoot: string): Promise<void> {
   // Output must be newly created: reusing a stale directory could leak a withdrawn article.
   await mkdir(outputRoot, { recursive: false });

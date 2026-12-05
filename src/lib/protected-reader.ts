@@ -1,3 +1,4 @@
+import { articleDateOnly } from './publication';
 import DOMPurify from 'dompurify';
 import { decryptProtectedArticle, type ProtectedArticle } from './protected-crypto';
 import { decodeProtectedAssets } from './protected-assets';
@@ -92,7 +93,7 @@ export function initializeProtectedReaders(): void {
         if (generation !== attempt) { prepared.revoke(); return; }
         revoke(); revoke = prepared.revoke;
         title.textContent = decrypted.title; description.textContent = decrypted.description;
-        meta.textContent = [decrypted.pubDate, decrypted.category, ...decrypted.tags.map(tag => `#${tag}`)].filter(Boolean).join(' · ');
+        meta.textContent = [articleDateOnly(decrypted.pubDate), decrypted.category, ...decrypted.tags.map(tag => `#${tag}`)].filter(Boolean).join(' · ');
         body.replaceChildren(prepared.fragment);
         gate.hidden = true; article.hidden = false; status.textContent = '';
         title.focus(); window.scrollTo({ top: 0 });
