@@ -14,20 +14,41 @@ export async function getStaticPaths() {
 const { post, newer, older } = Astro.props;
 const { Content, headings } = await render(post);
 const isPublic = post.data.visibility === 'public';
+const hasDirectory = headings.length > 0;
+const { title } = post.data;
+const titleParts = title.match(/^([｜\s]*[^｜\s].*?)｜([｜\s]*[^｜\s].*)$/su);
 ---
-<Base title={post.data.title} description={post.data.description} article noindex={!isPublic}>
-  <article class="article-page" data-public-post={isPublic ? 'true' : undefined} data-pagefind-ignore={isPublic ? undefined : true}>
+<Base title={title} description={post.data.description} article noindex={!isPublic}>
+  <article class:list={['article-page', { 'has-toc': hasDirectory }]} data-public-post={isPublic ? 'true' : undefined} data-pagefind-ignore={isPublic ? undefined : true}>
     <header class="article-heading" data-pagefind-ignore>
-      <a class="back-link" href="/blog/">← 全部文章</a><p class="eyebrow">THE JOURNAL</p><h1 data-pagefind-meta="title">{post.data.title}</h1>
+      <a class="back-link" href="/blog/">← 全部文章</a><p class="eyebrow">THE JOURNAL</p>
+      <h1 data-pagefind-meta="title" aria-label={titleParts ? title : undefined}>{titleParts ? (
+        <><span class="title-part">{titleParts[1]}</span><span class="title-separator">｜</span><span class="title-part">{titleParts[2]}</span></>
+      ) : title}</h1>
       <div class="article-meta"><time datetime={post.data.pubDate.toISOString()}>{formatDate(post.data.pubDate)}</time>{post.data.category && (isPublic ? <a href={`/categories/${encodeURIComponent(post.data.category)}/`}>{categoryLabel(post.data.category)}</a> : <span>{categoryLabel(post.data.category)}</span>)}{post.data.updatedDate && <span>更新于 <time datetime={post.data.updatedDate.toISOString()}>{formatDate(post.data.updatedDate)}</time></span>}</div>
       <p class="article-description">{post.data.description}</p><div class="post-tags">{post.data.tags.map((tag: string) => isPublic ? <a href={`/tags/${encodeURIComponent(tag)}/`}>#{tag}</a> : <span>#{tag}</span>)}</div>
     </header>
     <div class="article-layout">
-      {headings.length > 0 && <aside class="toc" data-pagefind-ignore><details open><summary>本文目录</summary><nav aria-label="本文目录"><ol>{headings.map(h => <li class:list={{ nested: h.depth > 2 }}><a href={`#${h.slug}`}>{h.text}</a></li>)}</ol></nav></details></aside>}
+      {hasDirectory && (
+        <aside class="toc" data-pagefind-ignore>
+          <details>
+            <summary>本文目录</summary>
+            <nav aria-label="本文目录">
+              <ol>
+                {headings.map(heading => (
+                  <li class:list={{ nested: heading.depth > 2 }}><a href={`#${heading.slug}`}>{heading.text}</a></li>
+                ))}
+              </ol>
+            </nav>
+          </details>
+        </aside>
+      )}
       <div class="prose" data-pagefind-body={isPublic ? true : undefined}><Content /></div>
     </div>
-    <nav class="post-pagination" aria-label="相邻文章" data-pagefind-ignore>{older ? <a href={postUrl(older)}><span>← 上一篇</span><strong>{older.data.title}</strong></a> : <div />}{newer ? <a href={postUrl(newer)}><span>下一篇 →</span><strong>{newer.data.title}</strong></a> : <div />}</nav>
-    <Comments articleId={post.data.articleId ?? post.id} data={post.data} />
+    <div class="article-tail">
+      <nav class="post-pagination" aria-label="相邻文章" data-pagefind-ignore>{older ? <a href={postUrl(older)}><span>← 上一篇</span><strong>{older.data.title}</strong></a> : <div />}{newer ? <a href={postUrl(newer)}><span>下一篇 →</span><strong>{newer.data.title}</strong></a> : <div />}</nav>
+      <Comments articleId={post.data.articleId ?? post.id} data={post.data} />
+    </div>
   </article>
   <script>
     document.querySelectorAll<HTMLPreElement>('.prose pre').forEach(pre => {
@@ -45,5 +66,293 @@ const isPublic = post.data.visibility === 'public';
       });
       pre.append(button);
     });
+
+    const directory = document.querySelector<HTMLDetailsElement>('.article-layout .toc details');
+    const chapterNavigation = directory?.querySelector('nav');
+    if (directory && chapterNavigation) {
+      const desktop = window.matchMedia('(min-width: 1100px)');
+      const chapters = Array.from(chapterNavigation.querySelectorAll<HTMLAnchorElement>('a[href^="#"]'))
+        .reverse()
+        .flatMap(link => {
+          const id = link.getAttribute('href')?.slice(1);
+          const heading = id ? document.getElementById(id) : null;
+          return heading ? [{ link, heading }] : [];
+        });
+      let currentLink: HTMLAnchorElement | undefined;
+      let frame: number | undefined;
+
+      const findCurrentChapterLink = () => {
+        if (!desktop.matches || !directory.open) return;
+
+        const { clientHeight, scrollHeight } = document.documentElement;
+        const distanceToPageEnd = scrollHeight - clientHeight - window.scrollY;
+        // The final heading may never reach the reading line when the page runs out of scroll room.
+        const atPageEnd = window.scrollY > 0 && distanceToPageEnd <= 4;
+        const readingLine = atPageEnd ? clientHeight - 1 : 104;
+        return chapters.find(({ heading }) => heading.getBoundingClientRect().top <= readingLine)?.link;
+      };
+
+      const updateCurrentChapter = () => {
+        frame = undefined;
+        const nextLink = findCurrentChapterLink();
+        if (currentLink === nextLink) return;
+
+        currentLink?.removeAttribute('aria-current');
+        currentLink = nextLink;
+        if (!currentLink) return;
+        currentLink.setAttribute('aria-current', 'location');
+
+        if (chapterNavigation.contains(document.activeElement)) return;
+        const linkBounds = currentLink.getBoundingClientRect();
+        const navigationBounds = chapterNavigation.getBoundingClientRect();
+        if (linkBounds.top < navigationBounds.top) {
+          chapterNavigation.scrollTop += linkBounds.top - navigationBounds.top;
+        } else if (linkBounds.bottom > navigationBounds.bottom) {
+          chapterNavigation.scrollTop += linkBounds.bottom - navigationBounds.bottom;
+        }
+      };
+
+      const scheduleChapterUpdate = () => {
+        frame ??= window.requestAnimationFrame(updateCurrentChapter);
+      };
+
+      const setDirectoryForViewport = () => {
+        directory.open = desktop.matches;
+        scheduleChapterUpdate();
+      };
+
+      desktop.addEventListener('change', setDirectoryForViewport);
+      directory.addEventListener('toggle', scheduleChapterUpdate);
+      window.addEventListener('scroll', scheduleChapterUpdate, { passive: true });
+      window.addEventListener('resize', scheduleChapterUpdate);
+      window.addEventListener('hashchange', scheduleChapterUpdate);
+      window.addEventListener('load', scheduleChapterUpdate, { once: true });
+      setDirectoryForViewport();
+    }
   </script>
 </Base>
+
+<style>
+  .article-page {
+    --reading-width: 46rem;
+    --reading-muted: #655e55;
+    --reading-link: #895036;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    inline-size: min(100%, var(--reading-width));
+    margin-inline: auto;
+    overflow-wrap: anywhere;
+  }
+
+  .article-heading,
+  .article-tail {
+    grid-column: 1;
+    min-inline-size: 0;
+  }
+
+  .article-heading {
+    max-width: none;
+    margin-inline: 0;
+    padding-block: clamp(2.5rem, 5vw, 4.25rem) 2.25rem;
+  }
+
+  .article-heading .back-link {
+    margin: 0 0 1.65rem;
+    color: var(--reading-muted);
+    font-size: .875rem;
+    line-height: 1.6;
+  }
+
+  .article-heading .back-link:hover {
+    color: var(--reading-link);
+  }
+
+  .article-heading .eyebrow {
+    margin: 0;
+    color: var(--reading-link);
+    font-size: .69rem;
+  }
+
+  .article-heading h1 {
+    margin: .8rem 0 1.15rem;
+    font-size: clamp(1.875rem, 3.6vw, 3.125rem);
+    line-height: 1.27;
+    text-wrap: balance;
+  }
+
+  .article-meta {
+    gap: .25rem 1rem;
+    font-size: .8125rem;
+  }
+
+  .article-description {
+    margin: 1.125rem 0 0;
+    color: var(--reading-muted);
+    font-size: clamp(.9375rem, 1.5vw, 1.125rem);
+    line-height: 1.82;
+  }
+
+  .article-heading .post-tags {
+    margin-top: 1rem;
+    font-size: .8125rem;
+  }
+
+  .article-page .article-layout {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: inherit;
+    column-gap: inherit;
+    min-height: 0;
+    padding-top: 0;
+    border: 0;
+  }
+
+  .prose {
+    inline-size: 100%;
+    min-inline-size: 0;
+    margin-inline: 0;
+    padding-top: 1.45rem;
+    border-top: 1px solid var(--line);
+    font-size: clamp(1rem, 1.35vw, 1.125rem);
+    line-height: 1.95;
+  }
+
+  .article-layout > :global(.prose:has(> nav[aria-label$=' 系列导航']:first-child)) {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .prose :global(h2) {
+    font-size: clamp(1.5rem, 2.25vw, 1.9375rem);
+    line-height: 1.4;
+    letter-spacing: -.015em;
+    text-wrap: balance;
+  }
+
+  .prose :global(a),
+  .article-meta a {
+    color: var(--reading-link);
+  }
+
+  .post-pagination,
+  .article-tail > :global(.comments-panel) {
+    max-width: none;
+    margin-inline: 0;
+  }
+
+  .post-pagination {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .article-layout .toc {
+    inline-size: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-top: 1px solid var(--line);
+    color: var(--reading-muted);
+    font-size: .875rem;
+  }
+
+  .toc summary {
+    padding-block: .75rem;
+    color: var(--ink);
+    letter-spacing: .025em;
+  }
+
+  .toc ol {
+    columns: 1;
+    margin: 0 0 .9rem;
+  }
+
+  .toc li {
+    margin: 0;
+    color: inherit;
+  }
+
+  .toc li.nested {
+    padding-inline-start: .875rem;
+  }
+
+  .toc a {
+    display: block;
+    padding-block: .4rem;
+    line-height: 1.55;
+  }
+
+  .toc a:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .toc a[aria-current='location'] {
+    color: var(--reading-link);
+    text-decoration: underline;
+    text-underline-offset: .22em;
+  }
+
+  @media (min-width: 1100px) {
+    .article-page.has-toc {
+      --toc-width: 14rem;
+      --column-gap: clamp(2.5rem, 4vw, 3.75rem);
+      inline-size: min(100%, calc(var(--reading-width) + var(--column-gap) + var(--toc-width)));
+      grid-template-columns: minmax(0, 1fr) var(--toc-width);
+      column-gap: var(--column-gap);
+    }
+
+    .article-layout .prose {
+      grid-column: 1;
+      grid-row: 1;
+    }
+
+    .article-layout .toc {
+      position: sticky;
+      inset: 1.5rem auto auto;
+      align-self: start;
+      grid-column: 2;
+      grid-row: 1;
+      margin-top: 1.125rem;
+      padding-inline-start: 1rem;
+      border: 0;
+      border-inline-start: 1px solid var(--line);
+    }
+
+    .toc nav {
+      max-height: max(5rem, calc(100vh - 6rem));
+      max-height: max(5rem, calc(100dvh - 6rem));
+      overflow-y: auto;
+      scrollbar-width: thin;
+    }
+  }
+
+  @media (max-width: 600px) {
+    .article-heading {
+      padding-block: 1.65rem 1.5rem;
+    }
+
+    .article-heading .back-link {
+      margin-bottom: 1.25rem;
+    }
+
+    .article-heading h1 {
+      text-wrap: wrap;
+    }
+
+    .title-part {
+      display: block;
+    }
+
+    .title-separator {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .prose {
+      padding-top: .95rem;
+    }
+  }
+</style>
