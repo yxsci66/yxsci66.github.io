@@ -8,7 +8,14 @@
 </nav>
 <p>在公开工单板选「进行中」，列表只剩 <code>WK-107</code> 和 <code>WK-104</code>。刷新基线页面，其他状态的工单重新出现。短片里，我把这个预期写进需求对话，GPT-5.4 返回一轮流式提案。我采用提案，连同「取消删除后仍能打开原工单」一起确认并锁定为 V1。<a href="https://yxsci66.github.io/blog/workbench-bulk-change-preview/">工单实录</a> · <a href="https://behavior-release-review.onrender.com/guide.html#start">新版使用指南</a></p>
 <h2 id="同一个需求两条-agent-路径">同一个需求，两条 Agent 路径</h2>
-<p>公网工作台用 React 管理当前需求和评审上下文。开始评审前，先采集基线原图并固定公开 GitHub 提交。用户可以手动编辑，也可以把自然语言发给需求对话。原图留在浏览器。模型会收到当前草稿、文字材料和一段相关对话。</p>
+<p>工作台用 React 管理当前需求和评审上下文。开始评审前，先采集基线原图并固定公开 GitHub 提交。用户可以手动编辑，也可以把自然语言发给需求对话。原图留在浏览器。模型会收到当前草稿、文字材料和一段相关对话。</p>
+<figure style="margin:1.25rem 0 1.5rem;">
+  <picture>
+    <source media="(max-width:600px)" srcset="/media/behaviorlab-agent-architecture-mobile.png">
+    <img src="/media/behaviorlab-agent-architecture.png" alt="工作台 Agent 架构。浏览器按轮组装上下文，用 IndexedDB 保存草稿、对话、版本和截图。普通改稿由 Node 直接请求模型并校验提案。源码取证进入 Python LangGraph，按计划和 ReAct 循环调用 Node 的 search_code、find_symbol、read_range，只读取固定的公开提交。评审者审阅提案、锁定版本、操作候选并记录验收结论。" style="display:block;width:100%;height:auto;max-height:none;">
+  </picture>
+  <figcaption>工作台的两条 Agent 路径及人工验收边界。<a href="/media/behaviorlab-agent-architecture.png">查看原图</a> · <a href="/media/behaviorlab-agent-architecture-mobile.png">查看手机长图</a></figcaption>
+</figure>
 
 
 
