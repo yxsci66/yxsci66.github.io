@@ -2,11 +2,11 @@
 <strong>行为评审工作台 系列导航</strong>
 <div style="display:flex;flex-wrap:wrap;gap:.25rem 1.15rem;margin-top:.3rem;">
 <a href="/blog/behavior-review-workbench/">产品入门 · 中文化验收</a>
-<a href="/blog/workbench-bulk-change-preview/">工单实战 · 批量预览</a>
+<a href="/blog/workbench-bulk-change-preview/">工单实战 · 发布验收</a>
 <span aria-current="page" style="font-weight:700;">技术专题 · Agent 架构（本篇）</span>
 </div>
 </nav>
-<p>第 1 页选了 <code>WK-108</code>，第 2 页选了 <code>WK-100</code>。我希望点击批量修改后，能在保存前看清会改哪几张工单。工作台先起草一条检查点。我接着补充取消、确认和刷新后的预期，第二轮应保留第一条，只增加两条。判断 Agent 是否做好这件事，可以从这里开始：<strong>用户只追加了两条要求，原来那条会不会被改写？</strong> <a href="https://yxsci66.github.io/blog/workbench-bulk-change-preview/">工单案例与实录</a></p>
+<p>第 1 页选了 <code>WK-108</code>，第 2 页选了 <code>WK-100</code>。我希望点击批量修改后，能在保存前看清会改哪几张工单。工作台先起草一条检查点。我接着补充取消、确认和刷新后的预期，第二轮应保留第一条，只增加两条。判断 Agent 是否做好这件事，可以从这里开始：<strong>用户只追加了两条要求，原来那条会不会被改写？</strong> <a href="https://yxsci66.github.io/blog/workbench-bulk-change-preview/">新版工作台发布验收实录</a></p>
 <p>这次案例用 <code>gpt-5.4</code> 做了两轮对话。第一轮生成跨页预览，第二轮加上取消保留选择、确认后只更新应改工单并能刷新核对。第一条的 ID 和内容都保留。清单采用后冻结为 V1，候选版按三项复验，保存了 1 张基线图和 3 张候选图。</p>
 <picture>
   <source media="(max-width: 600px)" srcset="/media/behaviorlab-agent-data-flow-mobile.png">
