@@ -81,7 +81,13 @@ if (command === 'prepare') {
     // A pending operation may have been deployed successfully even if this rerun's request has expired.
     const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH!, 'utf8'));
     const payload = JSON.parse(event.inputs?.payload ?? 'null');
-    const request = parseControl(payload);
+    const request = parseControl(payload, (entryPath) => {
+      // Pages CMS may provide only the entry path. Pin the lookup to the GitHub dispatch revision.
+      const dispatchRevision = process.env.GITHUB_SHA;
+      requireValue(dispatchRevision && /^[0-9a-f]{40}$/.test(dispatchRevision), 'Missing dispatch revision');
+      git(privateRoot, ['merge-base', '--is-ancestor', dispatchRevision, 'HEAD']);
+      return JSON.parse(git(privateRoot, ['show', dispatchRevision + ':' + entryPath]));
+    });
     git(privateRoot, ['diff','--exit-code','HEAD','--','posts','media']);
     const source = request.articleId ? (await scanSources(privateRoot)).find((item) => item.id === request.articleId) : undefined;
     let saved: SavedSource | undefined;
