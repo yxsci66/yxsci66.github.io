@@ -2,17 +2,16 @@
 import { site } from '../config/site';
 import '../styles/global.css';
 import { readPreparedResume } from '../lib/resume-source';
-interface Props { title?: string; description?: string; article?: boolean; noindex?: boolean; lang?: 'zh-CN' | 'en'; alternates?: { lang: string; path: string }[]; }
-const { title, description = site.description, article = false, noindex = false, lang = 'zh-CN', alternates = [] } = Astro.props;
+interface Props { title?: string; description?: string; article?: boolean; noindex?: boolean; }
+const { title, description = site.description, article = false, noindex = false } = Astro.props;
 const pageTitle = title ? `${title} · ${site.title}` : site.title;
 const canonical = new URL(Astro.url.pathname, site.url);
 const path = Astro.url.pathname;
-const english = lang === 'en';
 const nav = [['/', '首页'], ['/blog/', '文章'], ['/projects/', '项目'], ['/about/', '关于']];
 if (readPreparedResume()) nav.splice(3, 0, ['/resume/', '简历']);
 ---
 <!doctype html>
-<html lang={lang}>
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -20,7 +19,6 @@ if (readPreparedResume()) nav.splice(3, 0, ['/resume/', '简历']);
     <meta name="theme-color" content="#f7f4ee" />
     <title>{pageTitle}</title>
     {noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonical} />}
-    {alternates.map((alternate) => <link rel="alternate" hreflang={alternate.lang} href={new URL(alternate.path, site.url)} />)}
     <link rel="icon" href="/images/favicon.ico" sizes="any" />
     <link rel="alternate" type="application/rss+xml" title={`${site.title} RSS`} href="/rss.xml" />
     <meta property="og:title" content={pageTitle} />
@@ -28,13 +26,13 @@ if (readPreparedResume()) nav.splice(3, 0, ['/resume/', '简历']);
     <meta property="og:type" content={article ? 'article' : 'website'} />
     {!noindex && <meta property="og:url" content={canonical} />}
     <meta property="og:site_name" content={site.title} />
-    <meta property="og:locale" content={english ? 'en_US' : 'zh_CN'} />
+    <meta property="og:locale" content="zh_CN" />
     <meta property="og:image" content={new URL('/images/avatar.jpg', site.url)} />
     <meta name="twitter:card" content="summary" />
   </head>
   <body>
-    <a class="skip-link" href="#main">{english ? 'Skip to content' : '跳到主要内容'}</a>
-    <header class="site-header" lang={english ? "zh-CN" : undefined} data-pagefind-ignore>
+    <slot name="skip-link"><a class="skip-link" href="#main">跳到主要内容</a></slot>
+    <header class="site-header" data-pagefind-ignore>
       <a class="wordmark" href="/">Harlan<span class="brand-dot">.</span><small>WORLD & WORDS</small></a>
       <button class="menu-toggle" type="button" aria-controls="main-nav" aria-expanded="false" aria-label="打开导航">菜单 <span aria-hidden="true">＋</span></button>
       <nav id="main-nav" aria-label="主导航">
@@ -43,7 +41,7 @@ if (readPreparedResume()) nav.splice(3, 0, ['/resume/', '简历']);
       </nav>
     </header>
     <main id="main" tabindex="-1" data-pagefind-ignore={article ? undefined : true}><slot /></main>
-    <footer class="site-footer" lang={english ? "zh-CN" : undefined} data-pagefind-ignore>
+    <footer class="site-footer" data-pagefind-ignore>
       <p><a href="/">Harlan's World</a><span>文字、代码，以及生活。</span></p>
       <nav aria-label="页脚导航"><a href="/archives/">归档</a><a href="/rss.xml">RSS</a><a href="/admin/">写作后台</a><a href={site.github} target="_blank" rel="noopener noreferrer">GitHub ↗</a></nav>
       <small>© {new Date().getFullYear()} Harlan</small>

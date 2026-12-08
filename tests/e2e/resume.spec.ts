@@ -40,6 +40,7 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
     expect(await page.content()).not.toContain(phone);
     await expect(page.getByRole('button', { name: /导出|下载/ })).toHaveCount(0);
     await expect(page.locator('a[href="/resume/owner/"]')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'English', exact: true })).toHaveCount(0);
     for (const width of [1280, 375]) {
       await page.setViewportSize({ width, height: 900 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -155,6 +156,60 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
     await expect(page.getByRole('button', { name: '下载 PDF', exact: true })).toHaveCount(0);
     expect(await page.content()).not.toContain(phone);
     await expect(input).toHaveValue('');
+  });
+
+  test('English PDF unlocks with owner details and uses the public translation even when Chinese shows hidden content', async ({ page }) => {
+    test.setTimeout(90000);
+    const english = {
+      name: 'Example Engineer', role: 'Agent Engineer', email: 'fixture@example.test',
+      intro: [{ type: 'link', text: 'Online Resume', href: 'https://example.test/resume/#en' }],
+      sections: [{ title: 'Work Experience', blocks: [{ type: 'paragraph', content: [{ type: 'text', text: 'Reviewed public experience.' }] }] }],
+    };
+    // The editorial fixture's Chinese source intentionally has a different fingerprint
+    // from the reviewed live translation. Supply only synthetic public client data here.
+    await page.route('**/resume/owner/', async (route) => {
+      const response = await route.fetch();
+      const html = (await response.text()).replace('</body>', () =>
+        `<script id="owner-english-data" type="application/json">${JSON.stringify(english)}</script></body>`);
+      await route.fulfill({ response, body: html });
+    });
+
+    await page.goto('/resume/owner/');
+    const downloadEnglish = page.getByRole('button', { name: '下载英文 PDF（公开经历）', exact: true });
+    await expect(downloadEnglish).toHaveCount(0);
+    const input = page.getByLabel('导出口令');
+    const unlock = page.getByRole('button', { name: '解锁', exact: true });
+    await input.fill('incorrect-export-key');
+    await unlock.click();
+    await expect(page.getByRole('status')).toContainText('无法解锁');
+    await expect(downloadEnglish).toHaveCount(0);
+
+    await input.fill(key!);
+    await unlock.click();
+    await expect(downloadEnglish).toBeVisible();
+    await page.getByRole('switch', { name: '隐藏内容块', exact: true }).uncheck();
+    await expect(page.getByRole('heading', { name: 'HiddenProjectCanary', exact: true })).toBeVisible();
+    const downloadPromise = page.waitForEvent('download');
+    await downloadEnglish.click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toBe('示例工程师_Resume_EN.pdf');
+    const pdf = await PDFDocument.load(await readFile((await download.path())!));
+    expect(pdf.getAuthor()).toBe('示例工程师');
+    expect(pdfDrawsHeading(pdf, 'Work Experience')).toBe(true);
+    expect(pdfDrawsHeading(pdf, `  |  ${phone}`)).toBe(true);
+    expect(pdfDrawsHeading(pdf, 'HiddenProjectCanary')).toBe(false);
+    const links = pdf.getPages()[0].node.Annots()!.asArray().map(entry =>
+      pdf.context.lookup(entry, PDFDict).lookup(PDFName.of('A'), PDFDict).lookup(PDFName.of('URI'), PDFString).decodeText());
+    expect(links).toEqual(['mailto:fixture@example.test', 'https://example.test/resume/#en']);
+
+    await page.getByRole('button', { name: '重新锁定', exact: true }).click();
+    await expect(downloadEnglish).toHaveCount(0);
+    await expect(input).toBeVisible();
+    await input.fill(key!);
+    await unlock.click();
+    await expect(downloadEnglish).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+    await expect(downloadEnglish).toHaveCount(0);
   });
 
   test('hidden-block switch defaults to hiding and controls the preview and PDF export', async ({ page }) => {

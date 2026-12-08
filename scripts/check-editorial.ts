@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { resolve, sep } from 'node:path';
 import { encryptProtectedArticle } from '../src/lib/protected-crypto.ts';
@@ -64,7 +64,11 @@ try {
   const resumeForbidden = await prepareResumeDocument(mixed, resume, resumeKey);
   run(['build'], { HARLEN_PRODUCTION: '1', HARLEN_CONTENT_ROOT: mixed });
   const output = resolve(workspace, 'dist');
-  assert.ok(!existsSync(resolve(output, 'resume/en/index.html')), 'A different resume must not publish the English translation');
+  assert.ok(!readFileSync(resolve(output, 'resume/index.html'), 'utf8').includes('id="en"'), 'A different resume must not publish the English translation');
+  assert.ok(!readFileSync(resolve(output, 'resume/owner/index.html'), 'utf8').includes('id="owner-english-data"'), 'A different resume must not provide English export data');
+  const legacyEnglish = readFileSync(resolve(output, 'resume/en/index.html'), 'utf8');
+  assert.match(legacyEnglish, /http-equiv="refresh"[^>]+\/resume\/#en/, 'The former English path must redirect to the fragment');
+  assert.ok(!readFileSync(resolve(output, 'sitemap-0.xml'), 'utf8').includes('/resume/en/'), 'The redirect is not a separate indexed page');
   await sealOutput(output, [...resumeForbidden, 'HiddenEntryCanary', 'HiddenProjectCanary', 'hidden-resume-entry', 'hidden-resume-project', '龘字仅用于全文导出验收']);
   await verifyOutput(output);
   run(['exec', 'playwright', 'test', 'tests/e2e/resume.spec.ts'], { HARLEN_RESUME_TEST_KEY: resumeKey });

@@ -10,7 +10,7 @@ export default defineConfig({
   trailingSlash: 'always',
   integrations: [sitemap({ filter: (page) => {
     const pathname = decodeURIComponent(new URL(page).pathname);
-    if (pathname.startsWith('/locked/') || pathname === '/admin/' || pathname === '/resume/owner/') return false;
+    if (pathname.startsWith('/locked/') || pathname === '/admin/' || pathname === '/resume/owner/' || pathname === '/resume/en/') return false;
     if (!pathname.startsWith('/blog/') || pathname === '/blog/') return true;
     const html = resolve('dist', `.${pathname}`, 'index.html');
     // Route visibility is decided by the server's content model and rendered as
