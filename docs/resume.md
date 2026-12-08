@@ -10,11 +10,11 @@
 
 PDF 中文字体来自 [Noto Sans SC](https://github.com/google/fonts/tree/2894aab31764f10f29c421bdfd2340d3b382d384/ofl/notosanssc)。Regular 和 Bold 从上述版本的变量 TrueType 字体实例化至 400、700，随字体一同分发 SIL OFL 许可。 构建时按公开简历需要的字形生成子集，加入固定的数字与联系方式标点。浏览器嵌入该子集，避免运行时重复裁剪字体。
 
-## 公开英文版
+## 中英文原稿和导出
 
-`/resume/#en` 在同一个公开简历页面显示英文稿。原 `/resume/en/` 链接会跳转到这个锚点。英文稿位于 `src/data/resume-en.json`，仅使用线上中文简历的公开内容。更新英文稿时，用同一版公开中文 `document` 的 `JSON.stringify` 结果计算 UTF-8 SHA-256，写入 `sourceSha256`。中文公开内容改版或撤回后，旧译稿入口会从下一次部署移除，待英文稿与新版校对后恢复。
+Pages CMS 分别使用「中文简历原稿」和「英文简历原稿」，文件位于私有仓库的 `resume/resume.md` 和 `resume/resume-en.md`。保存任一原稿会通过既有简历发布流程校验并发布。英文首部只需要 `resumeVersion: 1` 和 `publish: true`，H1 写公开名字和英文职位，邮箱和中文版一致。仍在任职的英文日期可写作 `2024.01 - Present`。
 
-本人导出页解锁后，可以用「下载英文 PDF（公开经历）」导出当前校对过的英文版，并在浏览器本机加入本人姓名和手机号。显示隐藏内容块的开关仅作用于中文预览和中文 PDF。
+公开英文版使用 `/resume/#en`，本人导出英文版使用 `/resume/owner/#en`。英文和中文分别使用各自原稿里的 `::: hidden`，隐藏段落随本人导出数据加密发布。解锁后，预览和 PDF 使用当前语言和隐藏开关的设置。英文设置 `publish: false` 时会收起英文入口，中文仍可发布；中文撤回时两个版本一并撤回。
 
 ## 在网页和 PDF 中隐藏内容
 

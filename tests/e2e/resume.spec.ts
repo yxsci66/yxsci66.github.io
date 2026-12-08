@@ -1,13 +1,13 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { decodePDFRawStream, PDFArray, PDFDocument, PDFName, PDFDict, PDFRawStream, PDFString } from 'pdf-lib';
 
 const key = process.env.HARLEN_RESUME_TEST_KEY;
 const phone = '199-0000-0000';
 
-function pdfDrawsHeading(pdf: PDFDocument, heading: string): boolean {
+function pdfDrawsText(pdf: PDFDocument, text: string): boolean {
   const decode = (stream: PDFRawStream) => new TextDecoder().decode(decodePDFRawStream(stream).decode());
-  const unicode = Array.from(heading, (character) => character.charCodeAt(0).toString(16).padStart(4, '0'));
+  const unicode = Array.from(text, (character) => character.charCodeAt(0).toString(16).padStart(4, '0'));
   return pdf.getPages().some((page) => {
     const contents = page.node.Contents();
     const streams = contents instanceof PDFArray ? contents.asArray().map((entry) => pdf.context.lookup(entry)) : [contents];
@@ -24,31 +24,58 @@ function pdfDrawsHeading(pdf: PDFDocument, heading: string): boolean {
   });
 }
 
+function pdfLinks(pdf: PDFDocument): string[] {
+  return pdf.getPages().flatMap((page) => (page.node.Annots()?.asArray() ?? []).map((entry) =>
+    pdf.context.lookup(entry, PDFDict).lookup(PDFName.of('A'), PDFDict).lookup(PDFName.of('URI'), PDFString).decodeText()));
+}
+
+async function downloadResumePdf(page: Page, button: Locator) {
+  const [download] = await Promise.all([page.waitForEvent('download'), button.click()]);
+  const path = await download.path();
+  expect(path).toBeTruthy();
+  return { pdf: await PDFDocument.load(await readFile(path!)), filename: download.suggestedFilename() };
+}
+
 test.describe('prepared online resume and browser-local owner PDF', () => {
   test.skip(!key, 'Run against the prepared resume fixture with HARLEN_RESUME_TEST_KEY.');
 
-  test('public page has contact email, no private phone or export control, and mobile layout fits', async ({ page }) => {
+  test('public page switches between published languages and keeps private resume data out of both views', async ({ page }) => {
     await page.goto('/resume/');
-    await expect(page.locator('.resume-heading h1')).toContainText('Example Engineer');
+    const chinese = page.locator('#zh');
+    const english = page.locator('#en');
+    await expect(chinese.locator('.resume-heading h1')).toContainText('Example Engineer');
     await expect(page.getByRole('heading', { name: '工作经历', exact: true })).toBeVisible();
-    expect(await page.content()).not.toContain('示例工程师');
     await expect(page.getByText('可见相邻条目。')).toBeVisible();
-    expect(await page.content()).not.toMatch(/HiddenEntryCanary|HiddenProjectCanary/);
-    await expect(page.locator('.resume-intro br + a')).toHaveAttribute('href', 'https://example.test/resume/');
-    await expect(page.locator('.resume-heading h1')).toContainText('Agent 全栈工程师');
+    await expect(chinese.locator('.resume-intro br + a')).toHaveAttribute('href', 'https://example.test/resume/');
+    await expect(chinese.locator('.resume-heading h1')).toContainText('Agent 全栈工程师');
     await expect(page.getByRole('link', { name: 'fixture@example.test', exact: true })).toHaveAttribute('href', 'mailto:fixture@example.test');
-    expect(await page.content()).not.toContain(phone);
+    const html = await page.content();
+    expect(html).not.toContain('示例工程师');
+    expect(html).not.toContain(phone);
+    expect(html).not.toMatch(/HiddenEntryCanary|HiddenProjectCanary|Ångström/);
     await expect(page.getByRole('button', { name: /导出|下载/ })).toHaveCount(0);
     await expect(page.locator('a[href="/resume/owner/"]')).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'English', exact: true })).toHaveCount(0);
     for (const width of [1280, 375]) {
       await page.setViewportSize({ width, height: 900 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      const intro = await page.locator('.resume-intro').boundingBox();
+      const intro = await chinese.locator('.resume-intro').boundingBox();
       const workHeading = await page.getByRole('heading', { name: '工作经历', exact: true }).boundingBox();
       expect(intro?.x).toBe(workHeading?.x);
       expect(intro?.width).toBe(workHeading?.width);
     }
+
+    await expect(english).toBeHidden();
+    await page.getByRole('link', { name: 'English', exact: true }).click();
+    await expect(page).toHaveURL(/\/resume\/#en$/);
+    await expect(chinese).toBeHidden();
+    await expect(page.getByRole('heading', { name: 'Système Agent', exact: true })).toBeVisible();
+    await expect(page.getByText('A reviewed public achievement.')).toBeVisible();
+    await expect(english.locator('.resume-intro br + a')).toHaveAttribute('href', 'https://example.test/resume/#en');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByRole('link', { name: '中文', exact: true }).click();
+    await expect(page).toHaveURL(/\/resume\/#zh$/);
+    await expect(chinese).toBeVisible();
+    await expect(english).toBeHidden();
   });
 
   test('owner is inert without JavaScript and form serialization cannot expose its key', async ({ browser, baseURL }) => {
@@ -73,7 +100,7 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
     await page.route('**/resume-assets/owner.json?revision=*', async (route) => {
       const response = await route.fetch();
       const asset = await response.json();
-      await route.fulfill({ response, json: { ...asset, version: 2 } });
+      await route.fulfill({ response, json: { ...asset, version: asset.version === 2 ? 3 : 2 } });
     });
     await page.goto('/resume/owner/');
     const input = page.getByLabel('导出口令');
@@ -112,15 +139,10 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
     await expect(page.locator('.resume-contact')).toContainText(phone);
     await expect(page.getByRole('heading', { name: '主要工作经历', exact: true })).toBeVisible();
     await expect(input).toHaveValue('');
-    const downloadPromise = page.waitForEvent('download');
-    await page.getByRole('button', { name: '下载 PDF', exact: true }).click();
-    const download = await downloadPromise;
-    expect(download.suggestedFilename()).toBe('示例工程师_Agent全栈工程师.pdf');
-    const path = await download.path();
-    expect(path).toBeTruthy();
-    const pdf = await PDFDocument.load(await readFile(path!));
-    expect(pdfDrawsHeading(pdf, '主要工作经历')).toBe(true);
-    expect(pdfDrawsHeading(pdf, '工作经历')).toBe(false);
+    const { pdf, filename } = await downloadResumePdf(page, page.getByRole('button', { name: '下载 PDF', exact: true }));
+    expect(filename).toBe('示例工程师_Agent全栈工程师.pdf');
+    expect(pdfDrawsText(pdf, '主要工作经历')).toBe(true);
+    expect(pdfDrawsText(pdf, '工作经历')).toBe(false);
     expect(pdf.getAuthor()).toBe('示例工程师');
     expect(pdf.getPageCount()).toBe(1);
     expect(pdf.getPages()[0].getWidth()).toBeCloseTo(595.28, 1);
@@ -132,9 +154,7 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
       const font = fontResources.lookup(fontName, PDFDict);
       expect(font.has(PDFName.of('ToUnicode'))).toBe(true);
     }
-    const annotations = pdf.getPages()[0].node.Annots()!;
-    const links = annotations.asArray().map((entry) =>
-      pdf.context.lookup(entry, PDFDict).lookup(PDFName.of('A'), PDFDict).lookup(PDFName.of('URI'), PDFString).decodeText());
+    const links = pdfLinks(pdf);
     expect(links).toContain('https://example.test/resume/');
     expect(links.some((link) => link.includes('/hidden-resume-'))).toBe(false);
     expect(await page.evaluate(() => ({ local: Object.keys(localStorage), session: Object.keys(sessionStorage), query: location.search, hash: location.hash }))).toEqual({ local: [], session: [], query: '', hash: '' });
@@ -158,58 +178,122 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
     await expect(input).toHaveValue('');
   });
 
-  test('English PDF unlocks with owner details and uses the public translation even when Chinese shows hidden content', async ({ page }) => {
+  test('owner English deep link unlocks the selected language, exports filtered and full PDFs, and retains state across history', async ({ page }) => {
     test.setTimeout(90000);
-    const english = {
-      name: 'Example Engineer', role: 'Agent Engineer', email: 'fixture@example.test',
-      intro: [{ type: 'link', text: 'Online Resume', href: 'https://example.test/resume/#en' }],
-      sections: [{ title: 'Work Experience', blocks: [{ type: 'paragraph', content: [{ type: 'text', text: 'Reviewed public experience.' }] }] }],
-    };
-    // The editorial fixture's Chinese source intentionally has a different fingerprint
-    // from the reviewed live translation. Supply only synthetic public client data here.
-    await page.route('**/resume/owner/', async (route) => {
-      const response = await route.fetch();
-      const html = (await response.text()).replace('</body>', () =>
-        `<script id="owner-english-data" type="application/json">${JSON.stringify(english)}</script></body>`);
-      await route.fulfill({ response, body: html });
-    });
-
-    await page.goto('/resume/owner/');
-    const downloadEnglish = page.getByRole('button', { name: '下载英文 PDF（公开经历）', exact: true });
-    await expect(downloadEnglish).toHaveCount(0);
+    await page.goto('/resume/owner/#en');
+    const downloadEnglish = page.getByRole('button', { name: '下载英文 PDF', exact: true });
+    const downloadChinese = page.getByRole('button', { name: '下载 PDF', exact: true });
+    const hide = page.getByRole('switch', { name: '隐藏内容块', exact: true });
+    const englishWork = page.getByRole('heading', { name: 'Work Experience', exact: true });
+    const chineseWork = page.getByRole('heading', { name: '工作经历', exact: true });
+    const englishHidden = page.getByRole('heading', { name: 'EnglishHiddenProjectCanary Ångström', exact: true });
+    const englishHiddenEntry = page.getByRole('link', { name: 'EnglishHiddenEntryCanary', exact: true });
+    const chineseHidden = page.getByRole('heading', { name: 'HiddenProjectCanary', exact: true });
+    const switchToChinese = page.getByRole('link', { name: '中文', exact: true });
+    const switchToEnglish = page.getByRole('link', { name: 'English', exact: true });
     const input = page.getByLabel('导出口令');
     const unlock = page.getByRole('button', { name: '解锁', exact: true });
+
+    await expect(englishWork).toBeVisible();
+    await expect(chineseWork).toBeHidden();
+    await expect(switchToChinese).toBeVisible();
+    await expect(hide).toHaveCount(0);
+    await expect(downloadEnglish).toHaveCount(0);
+    expect(await page.content()).not.toContain(phone);
     await input.fill('incorrect-export-key');
     await unlock.click();
     await expect(page.getByRole('status')).toContainText('无法解锁');
+    await expect(input).toHaveValue('');
+    await expect(englishWork).toBeVisible();
     await expect(downloadEnglish).toHaveCount(0);
+    await expect(hide).toHaveCount(0);
+    expect(await page.content()).not.toMatch(/199-0000-0000|EnglishHiddenProjectCanary|EnglishHiddenEntryCanary/);
 
     await input.fill(key!);
     await unlock.click();
     await expect(downloadEnglish).toBeVisible();
-    await page.getByRole('switch', { name: '隐藏内容块', exact: true }).uncheck();
-    await expect(page.getByRole('heading', { name: 'HiddenProjectCanary', exact: true })).toBeVisible();
-    const downloadPromise = page.waitForEvent('download');
-    await downloadEnglish.click();
-    const download = await downloadPromise;
-    expect(download.suggestedFilename()).toBe('示例工程师_Resume_EN.pdf');
-    const pdf = await PDFDocument.load(await readFile((await download.path())!));
-    expect(pdf.getAuthor()).toBe('示例工程师');
-    expect(pdfDrawsHeading(pdf, 'Work Experience')).toBe(true);
-    expect(pdfDrawsHeading(pdf, `  |  ${phone}`)).toBe(true);
-    expect(pdfDrawsHeading(pdf, 'HiddenProjectCanary')).toBe(false);
-    const links = pdf.getPages()[0].node.Annots()!.asArray().map(entry =>
-      pdf.context.lookup(entry, PDFDict).lookup(PDFName.of('A'), PDFDict).lookup(PDFName.of('URI'), PDFString).decodeText());
-    expect(links).toEqual(['mailto:fixture@example.test', 'https://example.test/resume/#en']);
+    await expect(downloadChinese).toHaveCount(0);
+    await expect(hide).toBeChecked();
+    await expect(englishWork).toBeVisible();
+    await expect(englishHidden).toHaveCount(0);
+    await expect(englishHiddenEntry).toHaveCount(0);
+    await expect(page.locator('.resume-contact')).toContainText(phone);
 
+    await hide.click();
+    await expect(hide).not.toBeChecked();
+    await expect(englishHidden).toBeVisible();
+    await expect(englishHiddenEntry).toBeVisible();
+    await expect(page.getByText('A reviewed public achievement.')).toBeVisible();
+    await expect(chineseHidden).toBeHidden();
+    const full = await downloadResumePdf(page, downloadEnglish);
+    expect(full.filename).toBe('示例工程师_Resume_EN.pdf');
+    expect(full.pdf.getAuthor()).toBe('示例工程师');
+    expect(pdfDrawsText(full.pdf, 'Work Experience')).toBe(true);
+    expect(pdfDrawsText(full.pdf, 'EnglishHiddenProjectCanary Ångström')).toBe(true);
+    expect(pdfDrawsText(full.pdf, 'HiddenProjectCanary')).toBe(false);
+    expect(pdfDrawsText(full.pdf, `  |  ${phone}`)).toBe(true);
+    expect(pdfLinks(full.pdf)).toEqual([
+      'mailto:fixture@example.test', 'https://example.test/resume/#en',
+      'https://example.test/hidden-english-resume-entry', 'https://example.test/hidden-english-resume-project',
+    ]);
+
+    await switchToChinese.click();
+    await expect(page).toHaveURL(/\/resume\/owner\/#zh$/);
+    await expect(downloadChinese).toBeVisible();
+    await expect(downloadEnglish).toHaveCount(0);
+    await expect(hide).not.toBeChecked();
+    await expect(chineseWork).toBeVisible();
+    await expect(chineseHidden).toBeVisible();
+    await expect(englishHidden).toBeHidden();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/resume\/owner\/#en$/);
+    await expect(downloadEnglish).toBeVisible();
+    await expect(hide).not.toBeChecked();
+    await expect(englishHidden).toBeVisible();
+    await page.goForward();
+    await expect(page).toHaveURL(/\/resume\/owner\/#zh$/);
+    await expect(chineseHidden).toBeVisible();
+    await expect(hide).not.toBeChecked();
+    await switchToEnglish.click();
+    await expect(page).toHaveURL(/\/resume\/owner\/#en$/);
+    await expect(englishHidden).toBeVisible();
+    await hide.click();
+    await expect(hide).toBeChecked();
+    await expect(englishWork).toBeVisible();
+    await expect(englishHidden).toHaveCount(0);
+    await expect(englishHiddenEntry).toHaveCount(0);
+
+    const filtered = await downloadResumePdf(page, downloadEnglish);
+    expect(filtered.filename).toBe(full.filename);
+    expect(filtered.pdf.getAuthor()).toBe('示例工程师');
+    expect(pdfDrawsText(filtered.pdf, 'Work Experience')).toBe(true);
+    expect(pdfDrawsText(filtered.pdf, 'Système Agent')).toBe(true);
+    expect(pdfDrawsText(filtered.pdf, 'EnglishHiddenProjectCanary Ångström')).toBe(false);
+    expect(pdfDrawsText(filtered.pdf, `  |  ${phone}`)).toBe(true);
+    expect(pdfLinks(filtered.pdf)).toEqual(['mailto:fixture@example.test', 'https://example.test/resume/#en']);
+
+    const expectLockedEnglish = async () => {
+      await expect(page).toHaveURL(/\/resume\/owner\/#en$/);
+      await expect(englishWork).toBeVisible();
+      await expect(downloadEnglish).toHaveCount(0);
+      await expect(hide).toHaveCount(0);
+      await expect(input).toBeVisible();
+      await expect(input).toHaveValue('');
+      expect(await page.content()).not.toMatch(/199-0000-0000|EnglishHiddenProjectCanary|EnglishHiddenEntryCanary/);
+    };
+    await hide.click();
+    await expect(englishHidden).toBeVisible();
     await page.getByRole('button', { name: '重新锁定', exact: true }).click();
-    await expect(downloadEnglish).toHaveCount(0);
-    await expect(input).toBeVisible();
+    await expectLockedEnglish();
     await input.fill(key!);
     await unlock.click();
     await expect(downloadEnglish).toBeVisible();
+    await expect(hide).toBeChecked();
+    await expect(englishHidden).toHaveCount(0);
+    await hide.click();
+    await expect(englishHidden).toBeVisible();
     await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
-    await expect(downloadEnglish).toHaveCount(0);
+    await expectLockedEnglish();
   });
 
   test('hidden-block switch defaults to hiding and controls the preview and PDF export', async ({ page }) => {
@@ -238,15 +322,10 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
     await expect(hiddenEntry).toBeVisible();
     await expect(page.getByText('龘字仅用于全文导出验收。')).toBeVisible();
     await expect(page.getByText('可见相邻条目。')).toBeVisible();
-    const [download] = await Promise.all([
-      page.waitForEvent('download'),
-      page.getByRole('button', { name: '下载 PDF', exact: true }).click(),
-    ]);
-    const pdf = await PDFDocument.load(await readFile((await download.path())!));
-    expect(pdfDrawsHeading(pdf, '工作经历')).toBe(true);
-    expect(pdfDrawsHeading(pdf, '主要工作经历')).toBe(false);
-    const links = pdf.getPages().flatMap((pdfPage) => (pdfPage.node.Annots()?.asArray() ?? []).map((entry) =>
-      pdf.context.lookup(entry, PDFDict).lookup(PDFName.of('A'), PDFDict).lookup(PDFName.of('URI'), PDFString).decodeText()));
+    const { pdf } = await downloadResumePdf(page, page.getByRole('button', { name: '下载 PDF', exact: true }));
+    expect(pdfDrawsText(pdf, '工作经历')).toBe(true);
+    expect(pdfDrawsText(pdf, '主要工作经历')).toBe(false);
+    const links = pdfLinks(pdf);
     expect(links).toEqual(expect.arrayContaining([
       'https://example.test/resume/', 'https://example.test/hidden-resume-entry', 'https://example.test/hidden-resume-project',
     ]));

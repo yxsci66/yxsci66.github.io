@@ -7,12 +7,13 @@ export type ResumeBlock = { type: 'paragraph'; content: ResumeInline[] } | { typ
 export interface ResumeSection { title: string; blocks: ResumeBlock[] }
 export interface ResumeDocument { name: string; role: string; email: string; intro: ResumeInline[]; sections: ResumeSection[] }
 export interface PreparedResume { revision: string; document: ResumeDocument }
+export interface ResumeTranslation { document: ResumeDocument; fullDocument?: ResumeDocument }
 export type ResumeSource = { publish: false }
   | { publish: true; ownerPhone: string; ownerName: string; document: ResumeDocument; fullDocument?: ResumeDocument };
 
 const phone = /(?:\+?86[\s().\u2010-\u2015-]*)?1[3-9](?:[\s().\u2010-\u2015-]*\d){9}|(?:\d[ ()\u2010-\u2015-]*){11,}/;
 const emailPattern = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z]{2,}$/;
-const dateRange = /^\d{4}\.(?:0[1-9]|1[0-2])\s*[-–—]\s*(?:\d{4}\.(?:0[1-9]|1[0-2])|至今)$/;
+const dateRange = /^\d{4}\.(?:0[1-9]|1[0-2])\s*[-–—]\s*(?:\d{4}\.(?:0[1-9]|1[0-2])|至今|Present)$/;
 function fail(message: string): never { throw new Error(`Invalid resume: ${message}`); }
 function publicText(value: unknown, allowSpacing = false): asserts value is string {
   // Markdown emits standalone whitespace between adjacent inline elements.
@@ -167,7 +168,7 @@ function literalBlock(raw: string): Extract<ResumeBlock, { type: 'paragraph' }> 
 function sectionBlock(token: Token, mode: MarkdownMode = 'public', hasCompany = true): ResumeBlock {
   const allowLiteral = mode === 'scoped';
   if (token.type === 'heading' && token.depth === 3) {
-    const company = /^(.*?)\s*·\s*(\d{4}\.\d{2}\s*[-–—]\s*(?:\d{4}\.\d{2}|至今))$/.exec(token.text);
+    const company = /^(.*?)\s*·\s*(\d{4}\.\d{2}\s*[-–—]\s*(?:\d{4}\.\d{2}|至今|Present))$/.exec(token.text);
     if (company && (!allowLiteral || (company[1].trim() && dateRange.test(company[2])))) {
       return { type: 'company', title: company[1].trim(), date: company[2] };
     }
@@ -279,13 +280,17 @@ function completeDocument(document: ResumeDocument, runs: ResumeBodyRun[], heade
   return parseCompleteBody(document, bodyRuns, 'scoped');
 }
 
-/** Parse the private DSL; owner-only fields are never copied into the public document. */
-export function parseResumeSource(raw: string, { includeHidden = false } = {}): ResumeSource {
+function readResumeMarkdown(raw: string) {
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/.exec(raw.replace(/^\uFEFF/, ''));
   if (!match) fail('frontmatter required');
   const yaml = parseDocument(match[1], { schema: 'core', uniqueKeys: true, strict: true });
   if (yaml.errors.length || yaml.warnings.length || /(?:^|\s)[&*!]/m.test(match[1])) fail('unsafe frontmatter');
-  const meta = record(yaml.toJS({ maxAliasCount: 0 }));
+  return { meta: record(yaml.toJS({ maxAliasCount: 0 })), body: match[2].replace(/\r\n?/g, '\n') };
+}
+
+/** Parse the private DSL; owner-only fields are never copied into the public document. */
+export function parseResumeSource(raw: string, { includeHidden = false } = {}): ResumeSource {
+  const { meta, body: sourceBody } = readResumeMarkdown(raw);
   const identityField = Object.hasOwn(meta, 'publicName') ? 'publicName' : Object.hasOwn(meta, 'ownerName') ? 'ownerName' : null;
   keys(meta, identityField ? `resumeVersion,publish,ownerPhone,${identityField}` : 'resumeVersion,publish,ownerPhone');
   if (meta.resumeVersion !== 1 || typeof meta.publish !== 'boolean' || typeof meta.ownerPhone !== 'string' || !/^\+?[\d ()-]{7,25}$/.test(meta.ownerPhone)) fail('invalid frontmatter');
@@ -294,7 +299,6 @@ export function parseResumeSource(raw: string, { includeHidden = false } = {}): 
   const mappedName = meta[identityField];
   const namePattern = /^[\p{L} ·-]{1,60}$/u;
   if (typeof mappedName !== 'string' || !namePattern.test(mappedName) || mappedName.trim() !== mappedName) fail('invalid name mapping');
-  const sourceBody = match[2].replace(/\r\n?/g, '\n');
   const { visible: body, runs } = resumeBody(sourceBody, includeHidden);
   if (/[<>]/.test(body) || phone.test(body) || /tel\s*:/i.test(body)) fail('private or HTML content in public body');
   const tokens = Lexer.lex(body).filter((token) => token.type !== 'space');
@@ -334,4 +338,24 @@ export function parseResumeSource(raw: string, { includeHidden = false } = {}): 
     if (JSON.stringify(complete) !== JSON.stringify(document)) result.fullDocument = complete;
   }
   return result;
+}
+
+/** English Markdown inherits owner details and must use the same public alias and email. */
+export function parseEnglishResumeSource(raw: string, chinese: Extract<ResumeSource, { publish: true }>): ResumeTranslation | null {
+  const { meta, body } = readResumeMarkdown(raw);
+  keys(meta, 'resumeVersion,publish');
+  if (meta.resumeVersion !== 1 || typeof meta.publish !== 'boolean') fail('invalid English frontmatter');
+  if (!meta.publish) return null;
+
+  const header = [
+    '---', 'resumeVersion: 1', 'publish: true',
+    'ownerPhone: ' + JSON.stringify(chinese.ownerPhone),
+    'ownerName: ' + JSON.stringify(chinese.ownerName),
+    '---', '',
+  ].join('\n');
+  const translated = parseResumeSource(header + body, { includeHidden: true });
+  if (!translated.publish || translated.document.name !== chinese.document.name || translated.document.email !== chinese.document.email) {
+    fail('English resume must use the Chinese public name and email');
+  }
+  return { document: translated.document, fullDocument: translated.fullDocument };
 }

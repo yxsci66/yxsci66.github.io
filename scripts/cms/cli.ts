@@ -11,7 +11,7 @@ import type { Candidate, SavedSource } from './transaction.ts';
 import { PublicPublisher, buildSite } from './github.ts';
 import { publicationAuditPolicy, sealOutput } from './audit.ts';
 import { parseControl, requireRotationActor } from './control.ts';
-import { prepareResume, readResumeBlob, readResumePush, resumeBlob } from './resume.ts';
+import { prepareResume, readResumeBlob, readResumePush, resumeBlob, resumeEnglishBlob } from './resume.ts';
 import { isValidPassphrase } from '../../src/lib/passphrase.ts';
 
 const codeRoot = fileURLToPath(new URL('../../', import.meta.url));
@@ -37,7 +37,7 @@ if (command === 'prepare') {
   requireValue(process.argv[4], 'New output directory required');
   const prepared = path.resolve(process.argv[4]);
   await preparePublished(await inputsFor(state), prepared);
-  await prepareResume(privateRoot, prepared, state.resumeRevision, resumeKey);
+  await prepareResume(privateRoot, prepared, state.resumeRevision, resumeKey, state.resumeEnglishRevision);
   console.log('Published snapshots prepared; no deployment performed.');
 } else if (command === 'sync') {
   await persistCheckpoint(privateRoot, state);
@@ -60,7 +60,7 @@ if (command === 'prepare') {
       const prepared = path.join(scratch, 'content');
       const inputs = await inputsFor(candidate);
       await preparePublished(inputs, prepared);
-      const resumeForbidden = await prepareResume(privateRoot, prepared, candidate.resumeRevision, resumeKey);
+      const resumeForbidden = await prepareResume(privateRoot, prepared, candidate.resumeRevision, resumeKey, candidate.resumeEnglishRevision);
       buildSite(codeRoot, prepared);
       const policy = publicationAuditPolicy(inputs, candidate.access, await listPrivateMediaHashes(privateRoot));
       await sealOutput(path.join(codeRoot, 'dist'), [...policy.forbidden, ...resumeForbidden], policy.forbiddenHashes);
@@ -77,18 +77,28 @@ if (command === 'prepare') {
   if (command === 'resume-push') {
     const { before, after } = await readResumePush(process.env.GITHUB_EVENT_PATH!);
     const revision = resumeBlob(privateRoot, after);
-    if (revision === resumeBlob(privateRoot, before)) {
+    const englishRevision = resumeEnglishBlob(privateRoot, after);
+    const previousRevision = resumeBlob(privateRoot, before);
+    const previousEnglishRevision = resumeEnglishBlob(privateRoot, before);
+    const head = git(privateRoot, ['rev-parse', 'HEAD']);
+    if (revision === previousRevision && englishRevision === previousEnglishRevision) {
       console.log('Push did not change the resume source.');
-    } else if (revision !== resumeBlob(privateRoot, git(privateRoot, ['rev-parse', 'HEAD']))) {
+    } else if (revision !== resumeBlob(privateRoot, head) || englishRevision !== resumeEnglishBlob(privateRoot, head)) {
       console.log('A newer resume source superseded this push.');
     } else {
-      requireValue(revision, 'Set publish: false to withdraw the resume before removing its source');
-      const candidateRevision = readResumeBlob(privateRoot, revision).publish ? revision : null;
-      if (candidateRevision !== (state.resumeRevision ?? null)) {
+      requireValue(revision || (!previousRevision && !state.resumeRevision), 'Set publish: false to withdraw the resume before removing its source');
+      const candidateRevision = revision && readResumeBlob(privateRoot, revision).publish ? revision : null;
+      const candidateEnglishRevision = candidateRevision ? englishRevision : null;
+      if (candidateRevision !== (state.resumeRevision ?? null) || candidateEnglishRevision !== (state.resumeEnglishRevision ?? null)) {
         const run = process.env.GITHUB_RUN_ID;
         const attempt = process.env.GITHUB_RUN_ATTEMPT;
         requireValue(run && /^\d+$/.test(run) && attempt && /^\d+$/.test(attempt), 'Invalid resume workflow run identity');
-        await runTransaction(state, { requestId: `resume-${run}-${attempt}`, operation: 'resume', resumeRevision: candidateRevision }, undefined, hooks);
+        await runTransaction(state, {
+          requestId: `resume-${run}-${attempt}`,
+          operation: 'resume',
+          resumeRevision: candidateRevision,
+          resumeEnglishRevision: candidateEnglishRevision,
+        }, undefined, hooks);
         console.log('Exact resume deployment confirmed.');
       } else {
         console.log('Resume is already up to date.');

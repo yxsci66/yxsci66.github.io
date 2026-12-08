@@ -16,10 +16,20 @@ const englishData = english && JSON.stringify(english).replace(/</g, '\\u003c');
 const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
 ---
 <Base title="简历导出" description="本人简历导出" noindex>
+  <Fragment slot="skip-link">
+    {english && <a class="skip-link owner-skip-english" href="#en" lang="en">Skip to content</a>}
+    <a class="skip-link owner-skip-chinese" href={english ? '#zh' : '#main'}>跳到主要内容</a>
+  </Fragment>
   <div class="resume-page" data-pagefind-ignore>
     <section class="owner-access" aria-label="本人导出">
       <h1>本人导出</h1>
       <p>输入导出口令以解锁电话和 PDF 导出。</p>
+      {english && (
+        <nav class="owner-languages" aria-label="简历语言">
+          <a id="zh" class="resume-language" href="#zh" lang="zh-CN">中文</a>
+          <a id="en" class="resume-language" href="#en" lang="en">English</a>
+        </nav>
+      )}
       <form id="resume-unlock" autocomplete="off">
         <label for="owner-key">导出口令</label>
         <div class="owner-input-row"><input id="owner-key" type="password" required disabled autocomplete="off" autocapitalize="off" spellcheck="false" maxlength={maxPassphraseInputLength} /><button type="submit" disabled>解锁</button></div>
@@ -27,15 +37,19 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
       <noscript><p>解锁和导出需要启用 JavaScript。</p></noscript>
       <p id="owner-status" role="status" aria-live="polite"></p>
       <div id="owner-actions" class="resume-actions"></div>
+      <p id="owner-english-note" hidden>此版本仅提供公开英文简历。</p>
     </section>
-    <ResumeDocument document={resume.document} />
+    <div id="owner-preview">
+      {english && <div class="owner-english" lang="en"><ResumeDocument document={english} lang="en" /></div>}
+      <div class="owner-chinese" lang="zh-CN"><ResumeDocument document={resume.document} /></div>
+    </div>
   </div>
   <script id="owner-public-data" type="application/json" is:inline set:html={publicData}></script>
   {englishData && <script id="owner-english-data" type="application/json" is:inline set:html={englishData}></script>}
   <script>
     import { decodeResumeOwnerFont, decryptResumeOwner, maxResumeOwnerAssetBytes, type ResumeOwnerEnvelope, type ResumeOwner } from '../../lib/resume-crypto';
     import type { PreparedResume, ResumeDocument } from '../../lib/resume-dsl';
-    import { createResumePreview } from '../../lib/resume-preview';
+    import { updateResumePreview } from '../../lib/resume-preview';
     import { resumeWorkHeadings } from '../../lib/resume-theme';
 
     const prepared = JSON.parse(document.querySelector('#owner-public-data')!.textContent!) as PreparedResume;
@@ -45,47 +59,79 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
     const input = document.querySelector<HTMLInputElement>('#owner-key')!;
     const status = document.querySelector<HTMLParagraphElement>('#owner-status')!;
     const actions = document.querySelector<HTMLDivElement>('#owner-actions')!;
-    const article = document.querySelector<HTMLElement>('.resume-document')!;
-    const heading = article.querySelector('header')!;
-    const contact = heading.querySelector<HTMLParagraphElement>('.resume-contact')!;
-    const publicIntro = heading.querySelector<HTMLParagraphElement>('.resume-intro')!;
-    const publicNodes = Array.from(article.childNodes);
-    let activeIntro = publicIntro;
+    const preview = document.querySelector<HTMLElement>('#owner-preview')!;
+    const englishNote = document.querySelector<HTMLParagraphElement>('#owner-english-note')!;
+    const chineseArticle = preview.querySelector<HTMLElement>('.owner-chinese .resume-document')!;
+    const englishArticle = preview.querySelector<HTMLElement>('.owner-english .resume-document');
+    const languageLinks = document.querySelectorAll<HTMLAnchorElement>('.owner-languages a');
+    const unlock = form.querySelector<HTMLButtonElement>('button')!;
     let owner: ResumeOwner | null = null;
     let generation = 0;
-    let phoneNode: HTMLSpanElement | null = null;
     const requests = new Set<AbortController>();
     const objectUrls = new Set<string>();
 
-    function ownerDocument(hideBlocks: boolean, full: ResumeOwner['full']): ResumeDocument {
-      const resume = (hideBlocks ? undefined : full?.document) ?? prepared.document;
+    const hideBlocks = document.createElement('input');
+    hideBlocks.type = 'checkbox';
+    hideBlocks.setAttribute('role', 'switch');
+    hideBlocks.checked = true;
+    hideBlocks.addEventListener('change', refreshPreview);
+    const hideLabel = document.createElement('label');
+    hideLabel.className = 'owner-visibility';
+    hideLabel.append(hideBlocks, '隐藏内容块');
+
+    const download = document.createElement('button');
+    download.type = 'button';
+    download.dataset.resumeDownload = '';
+    download.addEventListener('click', () => { void exportPdf(); });
+
+    const relock = document.createElement('button');
+    relock.type = 'button';
+    relock.textContent = '重新锁定';
+    relock.addEventListener('click', () => { lock(); input.focus(); });
+
+    function currentResume() {
+      const full = hideBlocks.checked ? undefined : owner?.full;
+      if (english && englishArticle && location.hash === '#en') {
+        return {
+          document: full?.englishDocument ?? english,
+          article: englishArticle,
+          lang: 'en',
+          full: full?.englishDocument ? full : undefined,
+        } as const;
+      }
+      const resume = full?.document ?? prepared.document;
       const { filtered, full: fullHeading } = resumeWorkHeadings;
-      const title = hideBlocks ? filtered : fullHeading;
+      const title = hideBlocks.checked ? filtered : fullHeading;
       const sections = resume.sections.map((section) =>
         section.title === filtered || section.title === fullHeading ? { ...section, title } : section,
       );
-      return { ...resume, sections };
+      return { document: { ...resume, sections }, article: chineseArticle, lang: 'zh-CN', full } as const;
     }
 
-    function setPreview(resume?: ResumeDocument) {
-      if (!resume && activeIntro === publicIntro) return;
-      const preview = resume ? createResumePreview(resume) : undefined;
-      const intro = preview?.intro ?? publicIntro;
-      activeIntro.replaceWith(intro);
-      activeIntro = intro;
-      article.replaceChildren(...(preview ? [heading, ...preview.sections] : publicNodes));
+    function refreshPreview() {
+      const current = currentResume();
+      const article = current.article.cloneNode(true) as HTMLElement;
+      article.lang = current.lang;
+      if (owner) updateResumePreview(article, current.document, owner.phone);
+      preview.replaceChildren(article);
+      download.textContent = current.lang === 'en' ? '下载英文 PDF' : '下载 PDF';
+      englishNote.hidden = current.lang !== 'en' || !owner || Boolean(owner.full?.englishDocument);
+      for (const link of languageLinks) {
+        if (link.lang === current.lang) link.setAttribute('aria-current', 'true');
+        else link.removeAttribute('aria-current');
+      }
     }
 
     function lock() {
       generation++;
       owner = null;
       input.value = '';
-      phoneNode?.remove();
-      phoneNode = null;
-      setPreview();
+      hideBlocks.checked = true;
+      download.disabled = false;
+      refreshPreview();
       actions.replaceChildren();
       form.hidden = false;
-      form.querySelector<HTMLButtonElement>('button')!.disabled = false;
+      unlock.disabled = false;
       status.textContent = '';
       for (const controller of requests) controller.abort();
       requests.clear();
@@ -110,14 +156,15 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
       return { regular, bold };
     }
 
-    async function exportPdf(button: HTMLButtonElement, resume: ResumeDocument, suffix: string, full?: ResumeOwner['full']) {
+    async function exportPdf() {
       const details = owner;
-      if (!details || !actions.contains(button) || button.disabled) return;
-      const downloads = actions.querySelectorAll<HTMLButtonElement>('[data-resume-download]');
+      if (!details || download.disabled) return;
+      const { document: resume, lang, full } = currentResume();
+      const suffix = lang === 'en' ? 'Resume_EN' : resume.role.replace(/\s/g, '');
       const attempt = generation;
       const controller = new AbortController();
       requests.add(controller);
-      downloads.forEach((download) => { download.disabled = true; });
+      download.disabled = true;
       status.textContent = '正在生成 PDF…';
       try {
         const [{ renderResumePdf }, fonts] = await Promise.all([import('../../lib/resume-pdf'), loadFonts(full, controller)]);
@@ -136,7 +183,7 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
         if (attempt === generation) status.textContent = '导出失败，请检查网络后重试。';
       } finally {
         requests.delete(controller);
-        if (attempt === generation) downloads.forEach((download) => { download.disabled = false; });
+        if (attempt === generation) download.disabled = false;
       }
     }
 
@@ -146,7 +193,7 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
       const attempt = ++generation;
       const controller = new AbortController();
       requests.add(controller);
-      form.querySelector<HTMLButtonElement>('button')!.disabled = true;
+      unlock.disabled = true;
       status.textContent = '正在解锁…';
       try {
         const bytes = await readAsset(`/resume-assets/owner.json?revision=${prepared.revision}`, maxResumeOwnerAssetBytes, controller);
@@ -158,43 +205,9 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
         const details = await decryptResumeOwner(envelope.owner, passphrase, prepared.revision);
         if (attempt !== generation) return;
         owner = details;
-        phoneNode = document.createElement('span');
-        phoneNode.textContent = ` · ${details.phone}`;
-        contact.append(phoneNode);
         form.hidden = true;
-        const hideBlocks = document.createElement('input');
-        hideBlocks.type = 'checkbox';
-        hideBlocks.setAttribute('role', 'switch');
-        hideBlocks.checked = true;
-        hideBlocks.addEventListener('change', () => {
-          if (attempt === generation) setPreview(ownerDocument(hideBlocks.checked, details.full));
-        });
-        const hideLabel = document.createElement('label');
-        hideLabel.className = 'owner-visibility';
-        hideLabel.append(hideBlocks, '隐藏内容块');
-        const download = document.createElement('button');
-        download.type = 'button';
-        download.dataset.resumeDownload = '';
-        download.textContent = '下载 PDF';
-        download.addEventListener('click', () => {
-          const resume = ownerDocument(hideBlocks.checked, details.full);
-          void exportPdf(download, resume, resume.role.replace(/\s/g, ''), hideBlocks.checked ? undefined : details.full);
-        });
-        const buttons = [download];
-        if (english) {
-          const downloadEnglish = document.createElement('button');
-          downloadEnglish.type = 'button';
-          downloadEnglish.dataset.resumeDownload = '';
-          downloadEnglish.textContent = '下载英文 PDF（公开经历）';
-          downloadEnglish.addEventListener('click', () => { void exportPdf(downloadEnglish, english, 'Resume_EN'); });
-          buttons.push(downloadEnglish);
-        }
-        const relock = document.createElement('button');
-        relock.type = 'button';
-        relock.textContent = '重新锁定';
-        relock.addEventListener('click', () => { lock(); input.focus(); });
-        setPreview(ownerDocument(hideBlocks.checked, details.full));
-        actions.replaceChildren(hideLabel, ...buttons, relock);
+        refreshPreview();
+        actions.replaceChildren(hideLabel, download, relock);
         status.textContent = '已解锁。';
         download.focus();
       } catch {
@@ -203,16 +216,27 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
         requests.delete(controller);
         if (attempt === generation) {
           input.value = '';
-          form.querySelector<HTMLButtonElement>('button')!.disabled = false;
+          unlock.disabled = false;
         }
       }
     });
+    window.addEventListener('hashchange', refreshPreview);
     window.addEventListener('pagehide', lock);
+    refreshPreview();
     input.disabled = false;
-    form.querySelector<HTMLButtonElement>('button')!.disabled = false;
+    unlock.disabled = false;
   </script>
 </Base>
 <style>
+  .owner-skip-english,.owner-english{display:none}
+  :global(body:has(#en:target)) .owner-skip-english{display:inline}
+  :global(body:has(#en:target)) .owner-skip-chinese,
+  :global(body:has(#en:target)) .owner-chinese{display:none}
+  :global(body:has(#en:target)) .owner-english{display:block}
+  .owner-languages{display:flex;gap:4px;margin-top:8px}
+  .owner-languages .resume-language{border-radius:3px}
+  :global(body:not(:has(#en:target))) .owner-languages #zh,
+  :global(body:has(#en:target)) .owner-languages #en{background:#e3ebe6;text-decoration:none}
   .owner-access{margin-bottom:24px;padding:24px;border:1px solid var(--line);border-radius:6px;background:#fffefa}
   .owner-access h1{font-size:24px;margin-bottom:8px}.owner-access p{font-size:14px}
   .owner-access form{margin-top:16px}.owner-access label{display:block;font-size:13px;margin-bottom:6px}

@@ -50,15 +50,23 @@ function renderBlock(block: ResumeBlock): HTMLElement {
   }
 }
 
-export function createResumePreview(resume: ResumeDocument): { intro: HTMLParagraphElement; sections: HTMLElement[] } {
-  const intro = document.createElement('p');
-  intro.className = 'resume-intro';
+export function updateResumePreview(article: HTMLElement, resume: ResumeDocument, phone: string): void {
+  const header = article.querySelector('header')!;
+  header.querySelector('h1')!.replaceChildren(resume.name, textElement('span', resume.role));
+
+  const email = textElement('a', resume.email);
+  email.href = 'mailto:' + resume.email;
+  header.querySelector('.resume-contact')!.replaceChildren(email, textElement('span', ' · ' + phone));
+
+  const intro = header.querySelector<HTMLElement>('.resume-intro')!;
+  intro.replaceChildren();
   appendInline(intro, resume.intro);
+
   const sections = resume.sections.map((section) => {
     const element = document.createElement('section');
     element.className = 'resume-section';
     element.append(textElement('h2', section.title), ...section.blocks.map(renderBlock));
     return element;
   });
-  return { intro, sections };
+  article.replaceChildren(header, ...sections);
 }

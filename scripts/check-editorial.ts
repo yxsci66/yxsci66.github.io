@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { resolve, sep } from 'node:path';
 import { encryptProtectedArticle } from '../src/lib/protected-crypto.ts';
 
-import { parseResumeSource } from '../src/lib/resume-dsl.ts';
+import { parseEnglishResumeSource, parseResumeSource } from '../src/lib/resume-dsl.ts';
 import { prepareResumeDocument } from './cms/resume.ts';
 import { sealOutput, verifyOutput } from './cms/audit.ts';
 
@@ -61,15 +61,38 @@ try {
     '', '## 教育经历', '', '示例大学 · 本科',
   ].join('\n'), { includeHidden: true });
   assert.ok(resume.publish);
-  const resumeForbidden = await prepareResumeDocument(mixed, resume, resumeKey);
-  run(['build'], { HARLEN_PRODUCTION: '1', HARLEN_CONTENT_ROOT: mixed });
   const output = resolve(workspace, 'dist');
-  assert.ok(!readFileSync(resolve(output, 'resume/index.html'), 'utf8').includes('id="en"'), 'A different resume must not publish the English translation');
-  assert.ok(!readFileSync(resolve(output, 'resume/owner/index.html'), 'utf8').includes('id="owner-english-data"'), 'A different resume must not provide English export data');
+  const preparedEnv = { HARLEN_PRODUCTION: '1', HARLEN_CONTENT_ROOT: mixed };
+  await prepareResumeDocument(mixed, resume, resumeKey);
+  run(['build'], preparedEnv);
+  assert.ok(!readFileSync(resolve(output, 'resume/index.html'), 'utf8').includes('id="en"'), 'A resume without an English source does not publish an English view');
+  assert.ok(!readFileSync(resolve(output, 'resume/owner/index.html'), 'utf8').includes('id="owner-english-data"'), 'A resume without an English source has no English export data');
+
+  const english = parseEnglishResumeSource([
+    '---', 'resumeVersion: 1', 'publish: true', '---',
+    '# Example Engineer · Agent Engineer', '', '[fixture@example.test](mailto:fixture@example.test)', '',
+    'Agent development for business workflows.' + '\\\n' + '[Online Resume](https://example.test/resume/#en)', '',
+    '## Work Experience', '', '### Example Company · 2026.01 - 2026.11',
+    '', '#### Système Agent', '', '- Designed tools to keep data consistent.',
+    '::: hidden', '- [EnglishHiddenEntryCanary](https://example.test/hidden-english-resume-entry)', ':::',
+    '- A reviewed public achievement.', '',
+    '::: hidden', '#### EnglishHiddenProjectCanary Ångström',
+    '- [EnglishHiddenProjectDetails](https://example.test/hidden-english-resume-project)', ':::',
+    '', '## Education', '', 'Example University · Bachelor of Engineering',
+  ].join('\n'), resume);
+  assert.ok(english?.fullDocument);
+  const resumeForbidden = await prepareResumeDocument(mixed, resume, resumeKey, english);
+  run(['build'], preparedEnv);
+  assert.match(readFileSync(resolve(output, 'resume/index.html'), 'utf8'), /id="en"/);
+  assert.match(readFileSync(resolve(output, 'resume/owner/index.html'), 'utf8'), /id="owner-english-data"/);
   const legacyEnglish = readFileSync(resolve(output, 'resume/en/index.html'), 'utf8');
   assert.match(legacyEnglish, /http-equiv="refresh"[^>]+\/resume\/#en/, 'The former English path must redirect to the fragment');
   assert.ok(!readFileSync(resolve(output, 'sitemap-0.xml'), 'utf8').includes('/resume/en/'), 'The redirect is not a separate indexed page');
-  await sealOutput(output, [...resumeForbidden, 'HiddenEntryCanary', 'HiddenProjectCanary', 'hidden-resume-entry', 'hidden-resume-project', '龘字仅用于全文导出验收']);
+  await sealOutput(output, [
+    ...resumeForbidden, 'HiddenEntryCanary', 'HiddenProjectCanary', 'hidden-resume-entry', 'hidden-resume-project', '龘字仅用于全文导出验收',
+    'EnglishHiddenEntryCanary', 'EnglishHiddenProjectCanary', 'EnglishHiddenProjectDetails', 'Ångström',
+    'hidden-english-resume-entry', 'hidden-english-resume-project',
+  ]);
   await verifyOutput(output);
   run(['exec', 'playwright', 'test', 'tests/e2e/resume.spec.ts'], { HARLEN_RESUME_TEST_KEY: resumeKey });
   run(['exec', 'playwright', 'test', 'tests/e2e/editorial.spec.ts'], { HARLEN_EDITORIAL_TEST_ID: id });

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseResumeSource, validateResumeDocument } from '../src/lib/resume-dsl.ts';
+import { parseEnglishResumeSource, parseResumeSource, validateResumeDocument } from '../src/lib/resume-dsl.ts';
 import { readPreparedResume } from '../src/lib/resume-source.ts';
 
 const source = `---
@@ -312,4 +312,27 @@ test('owner document validation allows private text with the same safe HTTPS lin
     const withUnsafeLink = { ...result.document, intro: [{ type: 'link', text: '私有链接', href }] };
     assert.throws(() => validateResumeDocument(withUnsafeLink, { allowPrivateText: true }), /resume/);
   }
+});
+
+
+test('separate English Markdown inherits the public identity and isolates translated hidden blocks', () => {
+  const chinese = parseResumeSource(source, { includeHidden: true });
+  assert.ok(chinese.publish);
+  const english = [
+    '---', 'resumeVersion: 1', 'publish: true', '---',
+    '# 示例候选人 · Software Engineer', '',
+    '[candidate@example.invalid](mailto:candidate@example.invalid)', '',
+    'Public introduction.', '', '## Work Experience', '',
+    '### Example Company · 2024.01 - Present', '',
+    '::: hidden', 'PrivateEnglishResumeTestCanary.', ':::',
+  ].join('\n');
+  const result = parseEnglishResumeSource(english, chinese);
+  assert.ok(result?.fullDocument);
+  assert.equal(result.document.name, chinese.document.name);
+  assert.equal(result.document.email, chinese.document.email);
+  assert.doesNotMatch(JSON.stringify(result.document), /PrivateEnglishResumeTestCanary/);
+  assert.match(JSON.stringify(result.fullDocument), /PrivateEnglishResumeTestCanary/);
+  assert.equal(parseEnglishResumeSource(english.replace('publish: true', 'publish: false'), chinese), null);
+  assert.throws(() => parseEnglishResumeSource(english.replaceAll('candidate@example.invalid', 'other@example.invalid'), chinese));
+  assert.throws(() => parseEnglishResumeSource(english.replace('Public introduction.', '示例私名'), chinese));
 });
