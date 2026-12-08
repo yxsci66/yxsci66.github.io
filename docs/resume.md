@@ -10,6 +10,10 @@
 
 PDF 中文字体来自 [Noto Sans SC](https://github.com/google/fonts/tree/2894aab31764f10f29c421bdfd2340d3b382d384/ofl/notosanssc)。Regular 和 Bold 从上述版本的变量 TrueType 字体实例化至 400、700，随字体一同分发 SIL OFL 许可。 构建时按公开简历需要的字形生成子集，加入固定的数字与联系方式标点。浏览器嵌入该子集，避免运行时重复裁剪字体。
 
+## 公开英文版
+
+`/resume/en/` 与中文版共用简历版式。英文稿位于 `src/data/resume-en.json`，仅使用线上中文简历的公开内容。更新英文稿时，用同一版公开中文 `document` 的 `JSON.stringify` 结果计算 UTF-8 SHA-256，写入 `sourceSha256`。中文公开内容改版或撤回后，旧译稿入口会从下一次部署移除，待英文稿与新版校对后恢复。
+
 ## 在网页和 PDF 中隐藏内容
 
 在私有 Markdown 中用独立的 `::: hidden` 和 `:::` 行包住一条经历、一个段落或整个标题板块。开头也可以写成 `:::hidden`。

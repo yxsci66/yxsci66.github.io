@@ -1,0 +1,257 @@
+{
+  "sourceSha256": "fb5ff28117670379dd63e3547b983929916fae2cd6c348f11bbb43a69822ef17",
+  "document": {
+    "name": "Harlan",
+    "role": "Full-Stack Engineer, AI Agents",
+    "email": "yxsci66@163.com",
+    "intro": [
+      {
+        "type": "text",
+        "text": "Software developer with over four years of experience, primarily in JavaScript / TypeScript and Python. Contributed to JD.com's AI shopping assistant, orchestrated low-code form generation with LangGraph, and owned the front end of the VS Code extension for HiPilot, a coding assistant for financial institutions."
+      },
+      {
+        "type": "break"
+      },
+      {
+        "type": "link",
+        "text": "Online Resume",
+        "href": "https://yxsci66.github.io/resume/en/"
+      }
+    ],
+    "sections": [
+      {
+        "title": "Personal Projects",
+        "blocks": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "strong",
+                "text": "Behavior Review Workbench"
+              },
+              {
+                "type": "text",
+                "text": " — Independently built and launched a tool that turns conversations about requirements into behavioral checkpoints that can be frozen, handed off, and retested."
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "link",
+                "text": "Live demo",
+                "href": "https://behavior-release-review.onrender.com/"
+              },
+              {
+                "type": "text",
+                "text": " · "
+              },
+              {
+                "type": "link",
+                "text": "Agent architecture blog post",
+                "href": "https://yxsci66.github.io/blog/behaviorlab-agent-architecture/"
+              },
+              {
+                "type": "text",
+                "text": " · "
+              },
+              {
+                "type": "link",
+                "text": "Sample walkthrough",
+                "href": "https://yxsci66.github.io/blog/workbench-bulk-change-preview/"
+              }
+            ]
+          },
+          {
+            "type": "list",
+            "items": [
+              [
+                {
+                  "type": "strong",
+                  "text": "Separate workflows for requirements revisions and source code verification."
+                },
+                {
+                  "type": "text",
+                  "text": " Node.js calls the model and validates structured proposals for routine edits. Requests go to a Python LangGraph workflow only when they explicitly ask for source code inspection."
+                }
+              ],
+              [
+                {
+                  "type": "strong",
+                  "text": "Source code evidence and review."
+                },
+                {
+                  "type": "text",
+                  "text": " A Plan-and-Execute workflow breaks the work into individual checks. A ReAct agent calls three read-only tools as needed to search code, locate symbols, and read specified line ranges. Each citation identifies a file and line numbers at a pinned public GitHub commit so reviewers can verify the evidence."
+                }
+              ],
+              [
+                {
+                  "type": "strong",
+                  "text": "Multi-turn conversations and version control."
+                },
+                {
+                  "type": "text",
+                  "text": " On each turn, the browser assembles the draft, supporting materials, and relevant conversation history. It uses IndexedDB to restore the workspace and session. Before applying a proposal, the workbench checks the requirement ID and draft revision number to keep stale proposals from overwriting newer changes. After the reviewer confirms each criterion, the workbench freezes the criteria and uses that version for later checks."
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Work Experience",
+        "blocks": [
+          {
+            "type": "company",
+            "title": "JD Retail · R&D for WeChat Products · Software Developer",
+            "date": "2025.07 - 2026.04"
+          },
+          {
+            "type": "project",
+            "title": "Jingyan AI Shopping Agent | Cross-Platform Generative UI"
+          },
+          {
+            "type": "list",
+            "items": [
+              [
+                {
+                  "type": "strong",
+                  "text": "From model output to an interactive interface."
+                },
+                {
+                  "type": "text",
+                  "text": " Contributed to an A2UI-style rendering system that used Markdown and custom tags to describe components, then parsed and rendered them incrementally from a server-sent events (SSE) stream. Buffered partial tags and checked for closing tags, with a fallback to plain text when parsing failed."
+                }
+              ],
+              [
+                {
+                  "type": "strong",
+                  "text": "WeChat Mini Program interaction and reliability."
+                },
+                {
+                  "type": "text",
+                  "text": " Connected a mobile web page to the WeChat Mini Program's sharing feature through a communication bridge and integrated voice input. Built interactive features with Taro and TypeScript and added alerts for blank screens, JavaScript exceptions, and API issues for a shopping event with approximately 50,000 daily active users."
+                }
+              ]
+            ]
+          },
+          {
+            "type": "company",
+            "title": "Alibaba · Taobao and Tmall Group · Front-End Engineer",
+            "date": "2024.05 - 2025.07"
+          },
+          {
+            "type": "project",
+            "title": "Low-Code AI Agent | E-Commerce Shipping Fee Calculation"
+          },
+          {
+            "type": "list",
+            "items": [
+              [
+                {
+                  "type": "strong",
+                  "text": "From natural language to forms."
+                },
+                {
+                  "type": "text",
+                  "text": " Used LangGraph to orchestrate a model that generated form definitions in a domain-specific language (DSL). Validated the definitions with Zod before rendering the forms and traced the generation workflow with Langfuse. Used Comlink to integrate a browser-based language service that mapped the form DSL to TypeScript types, providing code completion and syntax hints in CodeMirror."
+                }
+              ],
+              [
+                {
+                  "type": "strong",
+                  "text": "Shipping fee templates for Taobao and Tmall."
+                },
+                {
+                  "type": "text",
+                  "text": " Led the technical work on the shipping fee template refactor and developed its front end. Defined a domain model for fee rules using domain-driven design (DDD) and unified data across mobile and desktop with an adapter layer. Diagnosed configuration issues with runtime validation and targeted instrumentation."
+                }
+              ]
+            ]
+          },
+          {
+            "type": "company",
+            "title": "Hithink RoyalFlush · B2B Development · Front-End Engineer",
+            "date": "2022.07 - 2024.05"
+          },
+          {
+            "type": "project",
+            "title": "HiPilot (Coding Assistant for Financial Institutions) | VS Code Extension Front-End Lead"
+          },
+          {
+            "type": "list",
+            "items": [
+              [
+                {
+                  "type": "strong",
+                  "text": "Code completion and chat on private networks."
+                },
+                {
+                  "type": "text",
+                  "text": " Delivered an IDE extension that banks and brokerages could deploy privately. Used Tree-sitter and WebAssembly to incrementally parse the edited region and extract code relevant to completion, keeping the model's context size under control."
+                }
+              ],
+              [
+                {
+                  "type": "strong",
+                  "text": "Extension security."
+                },
+                {
+                  "type": "text",
+                  "text": " Wrote a Vite plugin that generated a Content Security Policy (CSP) for the VS Code webview, restricting which scripts and resources it could load."
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Technical Skills & Delivery",
+        "blocks": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "strong",
+                "text": "Development & Observability"
+              },
+              {
+                "type": "text",
+                "text": " — JavaScript / TypeScript, Python, React, Vue, LangGraph, Langfuse, MongoDB, PostgreSQL"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "strong",
+                "text": "Engineering Delivery"
+              },
+              {
+                "type": "text",
+                "text": " — Independently developed, acceptance-tested, and released full-stack features with coding assistance from Codex. Built a behavior-driven development (BDD) acceptance testing toolchain to check AI-assisted features against business rules. Wrote the rules as test scenarios, ran browser regression tests with Playwright, and reviewed the test execution traces."
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Education",
+        "blocks": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "North China Electric Power University (Project 211) · Information Security · Bachelor's Degree · 2018.09 - 2022.06"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

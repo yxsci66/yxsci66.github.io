@@ -1,0 +1,44 @@
+---
+import Base from '../../layouts/Base.astro';
+import ResumeDocument from '../../components/ResumeDocument.astro';
+import { readPreparedResume } from '../../lib/resume-source';
+import { readEnglishResume } from '../../lib/resume-translation';
+import type { ResumeDocument as Document } from '../../lib/resume-dsl';
+
+interface Props {
+  document: Document;
+  lang: 'zh-CN' | 'en';
+  bilingual: boolean;
+}
+
+export function getStaticPaths() {
+  const resume = readPreparedResume();
+  if (!resume) return [];
+
+  const english = readEnglishResume(resume);
+  const paths: { params: { locale: string | undefined }; props: Props }[] = [
+    { params: { locale: undefined }, props: { document: resume.document, lang: 'zh-CN', bilingual: !!english } },
+  ];
+  if (english) {
+    paths.push({ params: { locale: 'en' }, props: { document: english, lang: 'en', bilingual: true } });
+  }
+  return paths;
+}
+
+const { document, lang, bilingual } = Astro.props;
+const english = lang === 'en';
+const label = english ? 'Online Resume' : '在线简历';
+const alternates = bilingual ? [
+  { lang: 'zh-CN', path: '/resume/' },
+  { lang: 'en', path: '/resume/en/' },
+] : [];
+---
+<Base title={`${document.name} · ${english ? 'Resume' : '简历'}`} description={`${document.name} · ${document.role}`} lang={lang} alternates={alternates}>
+  <div class="resume-page">
+    <div class="resume-actions">
+      <span>{label}</span>
+      {bilingual && <a class="resume-language" href={english ? '/resume/' : '/resume/en/'} lang={english ? 'zh-CN' : 'en'} hreflang={english ? 'zh-CN' : 'en'}>{english ? '中文' : 'English'}</a>}
+    </div>
+    <ResumeDocument document={document} lang={lang} />
+  </div>
+</Base>
