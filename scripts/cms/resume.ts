@@ -8,6 +8,7 @@ import { isValidPassphrase } from '../../src/lib/passphrase.ts';
 import { parseResumeSource, type ResumeDocument, type ResumeSource } from '../../src/lib/resume-dsl.ts';
 import { encryptResumeOwner, type ResumeOwner } from '../../src/lib/resume-crypto.ts';
 import { resumeWorkHeadings } from '../../src/lib/resume-theme.ts';
+import { readEnglishResume } from '../../src/lib/resume-translation.ts';
 
 export const resumeSourcePath = 'resume/resume.md';
 const objectId = /^[0-9a-f]{40}$/;
@@ -42,17 +43,19 @@ export async function prepareResume(root: string, prepared: string, blob: string
   return prepareResumeDocument(prepared, source, passphrase);
 }
 
-function resumeCharacters(document: ResumeDocument, ownerName: string): string {
+function resumeCharacters(document: ResumeDocument, ownerName: string, english?: ResumeDocument | null): string {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 @.+()-_|•·';
   const generatedHeadings = Object.values(resumeWorkHeadings).join('');
-  return [...new Set([...JSON.stringify(document), ...ownerName, ...alphabet, ...generatedHeadings])].sort().join('');
+  const content = JSON.stringify(document) + (english ? JSON.stringify(english) : '');
+  return [...new Set([...content, ...ownerName, ...alphabet, ...generatedHeadings])].sort().join('');
 }
 
 export async function prepareResumeDocument(prepared: string, source: Extract<ResumeSource, { publish: true }>, passphrase: string): Promise<string[]> {
   requireValue(isValidPassphrase(passphrase), 'Invalid resume export passphrase');
   const revision = randomBytes(32).toString('hex');
   const details: ResumeOwner = { name: source.ownerName, phone: source.ownerPhone };
-  const publicCharacters = resumeCharacters(source.document, source.ownerName);
+  const english = readEnglishResume({ revision, document: source.document });
+  const publicCharacters = resumeCharacters(source.document, source.ownerName, english);
   const privateCharacters = source.fullDocument && resumeCharacters(source.fullDocument, source.ownerName);
   if (source.fullDocument) details.full = { document: source.fullDocument, fonts: { regular: '', bold: '' } };
   const publicFonts = new Map<string, Buffer>();

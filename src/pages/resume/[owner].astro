@@ -3,6 +3,7 @@ import Base from '../../layouts/Base.astro';
 import ResumeDocument from '../../components/ResumeDocument.astro';
 import { maxPassphraseInputLength } from '../../lib/passphrase';
 import { readPreparedResume } from '../../lib/resume-source';
+import { readEnglishResume } from '../../lib/resume-translation';
 import type { PreparedResume } from '../../lib/resume-dsl';
 export function getStaticPaths() {
   const resume = readPreparedResume();
@@ -10,6 +11,8 @@ export function getStaticPaths() {
 }
 interface Props { resume: PreparedResume }
 const { resume } = Astro.props;
+const english = readEnglishResume(resume);
+const englishData = english && JSON.stringify(english).replace(/</g, '\\u003c');
 const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
 ---
 <Base title="简历导出" description="本人简历导出" noindex>
@@ -28,6 +31,7 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
     <ResumeDocument document={resume.document} />
   </div>
   <script id="owner-public-data" type="application/json" is:inline set:html={publicData}></script>
+  {englishData && <script id="owner-english-data" type="application/json" is:inline set:html={englishData}></script>}
   <script>
     import { decodeResumeOwnerFont, decryptResumeOwner, maxResumeOwnerAssetBytes, type ResumeOwnerEnvelope, type ResumeOwner } from '../../lib/resume-crypto';
     import type { PreparedResume, ResumeDocument } from '../../lib/resume-dsl';
@@ -35,6 +39,8 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
     import { resumeWorkHeadings } from '../../lib/resume-theme';
 
     const prepared = JSON.parse(document.querySelector('#owner-public-data')!.textContent!) as PreparedResume;
+    const englishData = document.querySelector('#owner-english-data')?.textContent;
+    const english = englishData ? JSON.parse(englishData) as ResumeDocument : null;
     const form = document.querySelector<HTMLFormElement>('#resume-unlock')!;
     const input = document.querySelector<HTMLInputElement>('#owner-key')!;
     const status = document.querySelector<HTMLParagraphElement>('#owner-status')!;
@@ -104,15 +110,14 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
       return { regular, bold };
     }
 
-    async function exportPdf(button: HTMLButtonElement, hideBlocks: boolean) {
+    async function exportPdf(button: HTMLButtonElement, resume: ResumeDocument, suffix: string, full?: ResumeOwner['full']) {
       const details = owner;
-      if (!details || !actions.contains(button)) return;
-      const full = hideBlocks ? undefined : details.full;
-      const resume = ownerDocument(hideBlocks, details.full);
+      if (!details || !actions.contains(button) || button.disabled) return;
+      const downloads = actions.querySelectorAll<HTMLButtonElement>('[data-resume-download]');
       const attempt = generation;
       const controller = new AbortController();
       requests.add(controller);
-      button.disabled = true;
+      downloads.forEach((download) => { download.disabled = true; });
       status.textContent = '正在生成 PDF…';
       try {
         const [{ renderResumePdf }, fonts] = await Promise.all([import('../../lib/resume-pdf'), loadFonts(full, controller)]);
@@ -123,7 +128,7 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
         objectUrls.add(url);
         const link = document.createElement('a');
         link.href = url;
-        link.download = `${details.name}_${resume.role.replace(/\s/g, '')}.pdf`;
+        link.download = `${details.name}_${suffix}.pdf`;
         link.click();
         window.setTimeout(() => { URL.revokeObjectURL(url); objectUrls.delete(url); }, 1000);
         status.textContent = 'PDF 已生成。';
@@ -131,7 +136,7 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
         if (attempt === generation) status.textContent = '导出失败，请检查网络后重试。';
       } finally {
         requests.delete(controller);
-        if (attempt === generation) button.disabled = false;
+        if (attempt === generation) downloads.forEach((download) => { download.disabled = false; });
       }
     }
 
@@ -169,14 +174,27 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
         hideLabel.append(hideBlocks, '隐藏内容块');
         const download = document.createElement('button');
         download.type = 'button';
+        download.dataset.resumeDownload = '';
         download.textContent = '下载 PDF';
-        download.addEventListener('click', () => { void exportPdf(download, hideBlocks.checked); });
+        download.addEventListener('click', () => {
+          const resume = ownerDocument(hideBlocks.checked, details.full);
+          void exportPdf(download, resume, resume.role.replace(/\s/g, ''), hideBlocks.checked ? undefined : details.full);
+        });
+        const buttons = [download];
+        if (english) {
+          const downloadEnglish = document.createElement('button');
+          downloadEnglish.type = 'button';
+          downloadEnglish.dataset.resumeDownload = '';
+          downloadEnglish.textContent = '下载英文 PDF（公开经历）';
+          downloadEnglish.addEventListener('click', () => { void exportPdf(downloadEnglish, english, 'Resume_EN'); });
+          buttons.push(downloadEnglish);
+        }
         const relock = document.createElement('button');
         relock.type = 'button';
         relock.textContent = '重新锁定';
         relock.addEventListener('click', () => { lock(); input.focus(); });
         setPreview(ownerDocument(hideBlocks.checked, details.full));
-        actions.replaceChildren(hideLabel, download, relock);
+        actions.replaceChildren(hideLabel, ...buttons, relock);
         status.textContent = '已解锁。';
         download.focus();
       } catch {

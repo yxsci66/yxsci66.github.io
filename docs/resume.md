@@ -12,7 +12,9 @@ PDF 中文字体来自 [Noto Sans SC](https://github.com/google/fonts/tree/2894a
 
 ## 公开英文版
 
-`/resume/en/` 与中文版共用简历版式。英文稿位于 `src/data/resume-en.json`，仅使用线上中文简历的公开内容。更新英文稿时，用同一版公开中文 `document` 的 `JSON.stringify` 结果计算 UTF-8 SHA-256，写入 `sourceSha256`。中文公开内容改版或撤回后，旧译稿入口会从下一次部署移除，待英文稿与新版校对后恢复。
+`/resume/#en` 在同一个公开简历页面显示英文稿。原 `/resume/en/` 链接会跳转到这个锚点。英文稿位于 `src/data/resume-en.json`，仅使用线上中文简历的公开内容。更新英文稿时，用同一版公开中文 `document` 的 `JSON.stringify` 结果计算 UTF-8 SHA-256，写入 `sourceSha256`。中文公开内容改版或撤回后，旧译稿入口会从下一次部署移除，待英文稿与新版校对后恢复。
+
+本人导出页解锁后，可以用「下载英文 PDF（公开经历）」导出当前校对过的英文版，并在浏览器本机加入本人姓名和手机号。显示隐藏内容块的开关仅作用于中文预览和中文 PDF。
 
 ## 在网页和 PDF 中隐藏内容
 
