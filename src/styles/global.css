@@ -117,10 +117,10 @@ main:focus {
   padding:8px 0;
   position:relative
 }
-.site-header nav a[aria-current=page] {
+.site-header nav a:is([aria-current=page],[aria-current=location]) {
   color:var(--accent)
 }
-.site-header nav a[aria-current=page]::after {
+.site-header nav a:is([aria-current=page],[aria-current=location])::after {
   content:'';
   position:absolute;
   left:0;

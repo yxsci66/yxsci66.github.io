@@ -3,10 +3,10 @@ import type { ResumeDocument } from '../lib/resume-dsl';
 import Inline from './ResumeInline.astro';
 import { resumeTheme } from '../lib/resume-theme';
 import '../styles/resume.css';
-interface Props { document: ResumeDocument; ownerPhone?: string }
-const { document, ownerPhone } = Astro.props;
+interface Props { document: ResumeDocument; ownerPhone?: string; lang?: string }
+const { document, ownerPhone, lang } = Astro.props;
 ---
 <article class="resume-document" style={`--resume-ink:${resumeTheme.ink};--resume-accent:${resumeTheme.accent};--resume-muted:${resumeTheme.muted};--resume-line:${resumeTheme.line};--resume-paper:${resumeTheme.paper}`}>
-  <header class="resume-heading"><p class="resume-eyebrow">EXPERIENCE / 经历与实践</p><h1>{document.name}<span>{document.role}</span></h1><p class="resume-contact"><a href={`mailto:${document.email}`}>{document.email}</a>{ownerPhone && <span> · {ownerPhone}</span>}</p><p class="resume-intro"><Inline tokens={document.intro} /></p></header>
+  <header class="resume-heading"><p class="resume-eyebrow">{lang === 'en' ? 'EXPERIENCE' : 'EXPERIENCE / 经历与实践'}</p><h1>{document.name}<span>{document.role}</span></h1><p class="resume-contact"><a href={`mailto:${document.email}`}>{document.email}</a>{ownerPhone && <span> · {ownerPhone}</span>}</p><p class="resume-intro"><Inline tokens={document.intro} /></p></header>
   {document.sections.map((section) => <section class="resume-section"><h2>{section.title}</h2>{section.blocks.map((block) => block.type === 'company' ? <h3 class="resume-company"><span>{block.title}</span><time>{block.date}</time></h3> : block.type === 'project' ? <h4>{block.title}</h4> : block.type === 'paragraph' ? <p><Inline tokens={block.content} /></p> : <ul>{block.items.map((item) => <li><Inline tokens={item} /></li>)}</ul>)}</section>)}
 </article>
