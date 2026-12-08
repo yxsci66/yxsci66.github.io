@@ -207,7 +207,7 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
     await expect(englishWork).toBeVisible();
     await expect(downloadEnglish).toHaveCount(0);
     await expect(hide).toHaveCount(0);
-    expect(await page.content()).not.toMatch(/199-0000-0000|EnglishHiddenProjectCanary|EnglishHiddenEntryCanary/);
+    expect(await page.content()).not.toMatch(/199-0000-0000|Fixture\(Harlan\)|EnglishHiddenProjectCanary|EnglishHiddenEntryCanary/);
 
     await input.fill(key!);
     await unlock.click();
@@ -218,6 +218,7 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
     await expect(englishHidden).toHaveCount(0);
     await expect(englishHiddenEntry).toHaveCount(0);
     await expect(page.locator('.resume-contact')).toContainText(phone);
+    await expect(page.locator('.resume-heading h1')).toContainText('Fixture(Harlan)');
 
     await hide.click();
     await expect(hide).not.toBeChecked();
@@ -226,8 +227,10 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
     await expect(page.getByText('A reviewed public achievement.')).toBeVisible();
     await expect(chineseHidden).toBeHidden();
     const full = await downloadResumePdf(page, downloadEnglish);
-    expect(full.filename).toBe('示例工程师_Resume_EN.pdf');
-    expect(full.pdf.getAuthor()).toBe('示例工程师');
+    expect(full.filename).toBe('Fixture(Harlan)_Resume_EN.pdf');
+    expect(full.pdf.getAuthor()).toBe('Fixture(Harlan)');
+    expect(full.pdf.getPageCount()).toBe(1);
+    expect(pdfDrawsText(full.pdf, 'Fixture(Harlan)')).toBe(true);
     expect(pdfDrawsText(full.pdf, 'Work Experience')).toBe(true);
     expect(pdfDrawsText(full.pdf, 'EnglishHiddenProjectCanary Ångström')).toBe(true);
     expect(pdfDrawsText(full.pdf, 'HiddenProjectCanary')).toBe(false);
@@ -265,7 +268,9 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
 
     const filtered = await downloadResumePdf(page, downloadEnglish);
     expect(filtered.filename).toBe(full.filename);
-    expect(filtered.pdf.getAuthor()).toBe('示例工程师');
+    expect(filtered.pdf.getAuthor()).toBe('Fixture(Harlan)');
+    expect(filtered.pdf.getPageCount()).toBe(1);
+    expect(pdfDrawsText(filtered.pdf, 'Fixture(Harlan)')).toBe(true);
     expect(pdfDrawsText(filtered.pdf, 'Work Experience')).toBe(true);
     expect(pdfDrawsText(filtered.pdf, 'Système Agent')).toBe(true);
     expect(pdfDrawsText(filtered.pdf, 'EnglishHiddenProjectCanary Ångström')).toBe(false);
@@ -279,7 +284,7 @@ test.describe('prepared online resume and browser-local owner PDF', () => {
       await expect(hide).toHaveCount(0);
       await expect(input).toBeVisible();
       await expect(input).toHaveValue('');
-      expect(await page.content()).not.toMatch(/199-0000-0000|EnglishHiddenProjectCanary|EnglishHiddenEntryCanary/);
+      expect(await page.content()).not.toMatch(/199-0000-0000|Fixture\(Harlan\)|EnglishHiddenProjectCanary|EnglishHiddenEntryCanary/);
     };
     await hide.click();
     await expect(englishHidden).toBeVisible();

@@ -7,7 +7,7 @@ export type ResumeBlock = { type: 'paragraph'; content: ResumeInline[] } | { typ
 export interface ResumeSection { title: string; blocks: ResumeBlock[] }
 export interface ResumeDocument { name: string; role: string; email: string; intro: ResumeInline[]; sections: ResumeSection[] }
 export interface PreparedResume { revision: string; document: ResumeDocument }
-export interface ResumeTranslation { document: ResumeDocument; fullDocument?: ResumeDocument }
+export interface ResumeTranslation { document: ResumeDocument; fullDocument?: ResumeDocument; exportName?: string }
 export type ResumeSource = { publish: false }
   | { publish: true; ownerPhone: string; ownerName: string; document: ResumeDocument; fullDocument?: ResumeDocument };
 
@@ -340,10 +340,16 @@ export function parseResumeSource(raw: string, { includeHidden = false } = {}): 
   return result;
 }
 
+export function isEnglishResumeExportName(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() === value && /^[A-Za-z][A-Za-z .()'-]{0,79}$/.test(value);
+}
+
 /** English Markdown inherits owner details and must use the same public alias and email. */
 export function parseEnglishResumeSource(raw: string, chinese: Extract<ResumeSource, { publish: true }>): ResumeTranslation | null {
   const { meta, body } = readResumeMarkdown(raw);
-  keys(meta, 'resumeVersion,publish');
+  keys(meta, Object.hasOwn(meta, 'exportName') ? 'resumeVersion,publish,exportName' : 'resumeVersion,publish');
+  const { exportName } = meta;
+  if (exportName !== undefined && !isEnglishResumeExportName(exportName)) fail('invalid English export name');
   if (meta.resumeVersion !== 1 || typeof meta.publish !== 'boolean') fail('invalid English frontmatter');
   if (!meta.publish) return null;
 
@@ -357,5 +363,5 @@ export function parseEnglishResumeSource(raw: string, chinese: Extract<ResumeSou
   if (!translated.publish || translated.document.name !== chinese.document.name || translated.document.email !== chinese.document.email) {
     fail('English resume must use the Chinese public name and email');
   }
-  return { document: translated.document, fullDocument: translated.fullDocument };
+  return { document: translated.document, fullDocument: translated.fullDocument, exportName };
 }

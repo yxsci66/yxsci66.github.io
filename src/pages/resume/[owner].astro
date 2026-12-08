@@ -112,7 +112,10 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
       const current = currentResume();
       const article = current.article.cloneNode(true) as HTMLElement;
       article.lang = current.lang;
-      if (owner) updateResumePreview(article, current.document, owner.phone);
+      if (owner) {
+        const name = current.lang === 'en' ? owner.englishName ?? current.document.name : current.document.name;
+        updateResumePreview(article, { ...current.document, name }, owner.phone);
+      }
       preview.replaceChildren(article);
       download.textContent = current.lang === 'en' ? '下载英文 PDF' : '下载 PDF';
       englishNote.hidden = current.lang !== 'en' || !owner || Boolean(owner.full?.englishDocument);
@@ -160,6 +163,7 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
       const details = owner;
       if (!details || download.disabled) return;
       const { document: resume, lang, full } = currentResume();
+      const name = lang === 'en' ? details.englishName ?? details.name : details.name;
       const suffix = lang === 'en' ? 'Resume_EN' : resume.role.replace(/\s/g, '');
       const attempt = generation;
       const controller = new AbortController();
@@ -169,13 +173,13 @@ const publicData = JSON.stringify(resume).replace(/</g, '\\u003c');
       try {
         const [{ renderResumePdf }, fonts] = await Promise.all([import('../../lib/resume-pdf'), loadFonts(full, controller)]);
         if (attempt !== generation) return;
-        const bytes = await renderResumePdf({ ...resume, name: details.name }, details.phone, fonts);
+        const bytes = await renderResumePdf({ ...resume, name }, details.phone, fonts, { fitOnePage: lang === 'en' });
         if (attempt !== generation) { bytes.fill(0); return; }
         const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
         objectUrls.add(url);
         const link = document.createElement('a');
         link.href = url;
-        link.download = `${details.name}_${suffix}.pdf`;
+        link.download = `${name}_${suffix}.pdf`;
         link.click();
         window.setTimeout(() => { URL.revokeObjectURL(url); objectUrls.delete(url); }, 1000);
         status.textContent = 'PDF 已生成。';
