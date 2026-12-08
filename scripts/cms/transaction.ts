@@ -4,7 +4,12 @@ import type { Visibility } from './content.ts';
 import { isValidPassphrase } from '../../src/lib/passphrase.ts';
 
 export interface LiveArticle { sequence: number; snapshot: string | null; visibility: Visibility; history: string[] }
-export interface Candidate { articles: Record<string, LiveArticle>; access: Record<string, string>; resumeRevision?: string | null }
+export interface Candidate {
+  articles: Record<string, LiveArticle>;
+  access: Record<string, string>;
+  resumeRevision?: string | null;
+  resumeEnglishRevision?: string | null;
+}
 export interface Pending { requestId: string; candidate: Candidate; createdAt: string; releaseSha?: string; rotation?: true }
 export interface Ledger extends Candidate {
   version: 1; requests: Record<string, 'pending' | 'completed' | 'failed'>;
@@ -13,7 +18,8 @@ export interface Ledger extends Candidate {
 export interface RotationTarget { articleId: string; sequence: number; snapshot: string; accessBlob: string }
 export type Operation = {
   requestId: string;
-  resumeRevision?: string | null; articleId?: string; expectedSequence?: number; expectedSource?: string; restoreSnapshot?: string;
+  resumeRevision?: string | null; resumeEnglishRevision?: string | null;
+  articleId?: string; expectedSequence?: number; expectedSource?: string; restoreSnapshot?: string;
 } & ({
   operation: 'rotate-default-passwords'; expectedReleaseSha: string; targets: RotationTarget[];
 } | {
@@ -47,6 +53,7 @@ async function complete(state: Ledger, hooks: TransactionHooks, success: boolean
     state.articles = pending.candidate.articles;
     state.access = pending.candidate.access;
     if (pending.candidate.resumeRevision !== undefined) state.resumeRevision = pending.candidate.resumeRevision;
+    if (pending.candidate.resumeEnglishRevision !== undefined) state.resumeEnglishRevision = pending.candidate.resumeEnglishRevision;
     state.onlineReleaseSha = pending.releaseSha;
     if (pending.rotation) {
       state.rotationReleaseShas ??= {};
@@ -117,10 +124,19 @@ export async function runTransaction(
   // A runner may restart after the deploy checkpoint but before its live verification step.
   if (request.operation === 'rotate-default-passwords' && state.requests[request.requestId] === 'completed') return;
   requireValue(/^[a-zA-Z0-9_-]{1,120}$/.test(request.requestId) && !state.requests[request.requestId], 'Duplicate or invalid request');
-  const candidate: Candidate = structuredClone<Candidate>({ articles: state.articles, access: state.access, ...(state.resumeRevision === undefined ? {} : { resumeRevision: state.resumeRevision }) });
+  const candidate = structuredClone<Candidate>({
+    articles: state.articles,
+    access: state.access,
+    ...(state.resumeRevision === undefined ? {} : { resumeRevision: state.resumeRevision }),
+    ...(state.resumeEnglishRevision === undefined ? {} : { resumeEnglishRevision: state.resumeEnglishRevision }),
+  });
   if (request.operation === 'resume') {
     requireValue(request.resumeRevision === null || (typeof request.resumeRevision === 'string' && /^[0-9a-f]{40}$/.test(request.resumeRevision)), 'Invalid resume revision');
+    const englishRevision = request.resumeEnglishRevision;
+    requireValue(englishRevision == null || (typeof englishRevision === 'string' && /^[0-9a-f]{40}$/.test(englishRevision)), 'Invalid English resume revision');
+    requireValue(!englishRevision || request.resumeRevision, 'An English resume requires a published Chinese resume');
     candidate.resumeRevision = request.resumeRevision;
+    candidate.resumeEnglishRevision = englishRevision ?? null;
   } else if (request.operation === 'rotate-default-passwords') {
     requireValue(typeof request.expectedReleaseSha === 'string' && /^[0-9a-f]{40}$/.test(request.expectedReleaseSha)
       && state.onlineReleaseSha === request.expectedReleaseSha, 'Online release changed before rotation');

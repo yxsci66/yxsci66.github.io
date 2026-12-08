@@ -26,12 +26,16 @@ test('real Git checkpoint preserves a CMS save advancing private main during dep
   const post = path.join(publisher,'posts',`${id}.md`);
   await writeFile(post, `---\narticleId: ${id}\ntitle: Original\nvisibility: private\n---\nOriginal body`);
   const state = emptyState();
+  state.resumeRevision = 'a'.repeat(40);
+  state.resumeEnglishRevision = 'b'.repeat(40);
   await writeJson(path.join(publisher,'ledger','state.json'), state);
   run(publisher,['add','.']); run(publisher,['commit','-m','Fixture initial']); run(publisher,['push','origin','main']);
   run(root,['clone',path.join(root,'remote.git'),'cms']);
   const cms = path.join(root,'cms');
   await writeFile(path.join(cms,'posts',`${id}.md`), `---\narticleId: ${id}\ntitle: NEW SAVED DRAFT\nvisibility: private\n---\nIndependent draft`);
   await writeJson(path.join(cms, 'taxonomy', 'tags', 'new-tag.json'), { value: 'Fixture tag' });
+  await mkdir(path.join(cms, 'resume'));
+  await writeFile(path.join(cms, 'resume', 'resume-en.md'), 'Unpublished English edit');
   run(cms,['add','.']); run(cms,['commit','-m','Fixture CMS save']); run(cms,['push','origin','main']);
   state.requests['completed-request'] = 'completed';
   await persistCheckpoint(publisher,state);
@@ -42,8 +46,10 @@ test('real Git checkpoint preserves a CMS save advancing private main during dep
   assert.equal(savedIndex.online, false);
   assert.equal(savedIndex.currentSnapshot, '');
   assert.equal(JSON.parse(await readFile(path.join(publisher, 'taxonomy', 'tags', 'new-tag.json'), 'utf8')).value, 'Fixture tag');
-  const remoteState = run(root,['--git-dir',path.join(root,'remote.git'),'show','main:ledger/state.json']);
-  assert.equal(JSON.parse(remoteState).requests['completed-request'], 'completed');
+  assert.equal(await readFile(path.join(publisher, 'resume', 'resume-en.md'), 'utf8'), 'Unpublished English edit');
+  const remoteState = JSON.parse(run(root,['--git-dir',path.join(root,'remote.git'),'show','main:ledger/state.json']));
+  assert.equal(remoteState.requests['completed-request'], 'completed');
+  assert.equal(remoteState.resumeEnglishRevision, 'b'.repeat(40));
 });
 
 test('editorial source precondition follows the article and its referenced media', async () => {

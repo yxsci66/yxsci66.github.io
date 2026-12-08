@@ -20,7 +20,7 @@ export type ResumeOwnerEnvelope = (ResumeOwnerCiphertext & { version: 2 }) | Res
 export interface ResumeOwner {
   name: string;
   phone: string;
-  full?: { document: ResumeDocument; fonts: { regular: string; bold: string } };
+  full?: { document: ResumeDocument; englishDocument?: ResumeDocument; fonts: { regular: string; bold: string } };
 }
 
 const encoder = new TextEncoder();
@@ -127,11 +127,16 @@ function validateName(name: unknown): asserts name is string {
 }
 
 function validateFull(full: NonNullable<ResumeOwner['full']>): void {
-  check(full && typeof full === 'object' && Object.keys(full).length === 2 && full.document && full.fonts);
+  check(full && typeof full === 'object' && full.document && full.fonts);
+  const fields = Object.keys(full).sort().join(',');
+  check(fields === 'document,fonts' || fields === 'document,englishDocument,fonts');
   check(typeof full.fonts === 'object' && Object.keys(full.fonts).length === 2);
   validateEncoding(full.fonts.regular, maxFontBytes);
   validateEncoding(full.fonts.bold, maxFontBytes);
-  const json = JSON.stringify(full.document);
+  const json = JSON.stringify(full.document) + (full.englishDocument === undefined ? '' : JSON.stringify(full.englishDocument));
+  if (fields === 'document,englishDocument,fonts') {
+    validateResumeDocument(full.englishDocument, { allowPrivateText: true });
+  }
   check(json.length <= maxDocumentBytes && encoder.encode(json).length <= maxDocumentBytes);
   validateResumeDocument(full.document, { allowPrivateText: true });
 }

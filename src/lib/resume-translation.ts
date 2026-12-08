@@ -1,13 +1,10 @@
-import { createHash } from 'node:crypto';
-import translation from '../data/resume-en.json' with { type: 'json' };
-import { validateResumeDocument, type PreparedResume, type ResumeDocument } from './resume-dsl.ts';
+import type { PreparedResume, ResumeDocument } from './resume-dsl.ts';
+import { readPreparedResume } from './resume-source.ts';
 
 export function readEnglishResume(resume: PreparedResume | null): ResumeDocument | null {
   if (!resume) return null;
-  // The export revision changes on each build. Compare the public document itself.
-  const hash = createHash('sha256').update(JSON.stringify(resume.document)).digest('hex');
-  if (hash !== translation.sourceSha256) return null;
-  const document: unknown = translation.document;
-  validateResumeDocument(document);
-  return document;
+  const english = readPreparedResume(process.env, 'resume-en.json');
+  if (!english) return null;
+  if (english.revision !== resume.revision) throw new Error('English resume revision mismatch');
+  return english.document;
 }

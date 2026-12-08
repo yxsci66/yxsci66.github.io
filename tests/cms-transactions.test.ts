@@ -166,28 +166,37 @@ test('resume releases retain article snapshots and only promote the resume after
   state.articles[id] = { sequence: 2, snapshot: 'existing-article', visibility: 'public', history: ['existing-article'] };
   const first = '1'.repeat(40);
   const second = '2'.repeat(40);
+  const firstEnglish = '3'.repeat(40);
+  const secondEnglish = '4'.repeat(40);
+  const checkpoints: import('../scripts/cms/transaction.ts').Ledger[] = [];
   const options = {
-    persist: async () => {},
+    persist: async () => { checkpoints.push(structuredClone(state)); },
     createRelease: async (candidate: import('../scripts/cms/transaction.ts').Candidate) => {
       assert.equal(candidate.articles[id].snapshot, 'existing-article');
       return 'a'.repeat(40);
     },
     deploy: async () => 'success' as const,
   };
-  await engine.runTransaction(state, { requestId: 'resume-1', operation: 'resume', resumeRevision: first }, undefined, options);
+  await engine.runTransaction(state, { requestId: 'resume-1', operation: 'resume', resumeRevision: first, resumeEnglishRevision: firstEnglish }, undefined, options);
   assert.equal(state.resumeRevision, first);
-  await assert.rejects(engine.runTransaction(state, { requestId: 'resume-2', operation: 'resume', resumeRevision: second }, undefined,
+  assert.equal(state.resumeEnglishRevision, firstEnglish);
+  assert.equal(checkpoints[0].pending?.candidate.resumeEnglishRevision, firstEnglish);
+  assert.equal(checkpoints[0].resumeEnglishRevision, undefined);
+  await assert.rejects(engine.runTransaction(state, { requestId: 'resume-2', operation: 'resume', resumeRevision: second, resumeEnglishRevision: secondEnglish }, undefined,
     { ...options, deploy: async () => 'failure' as const }));
   assert.equal(state.resumeRevision, first);
+  assert.equal(state.resumeEnglishRevision, firstEnglish);
   await engine.runTransaction(state, { requestId: 'articles-rebuild', operation: 'rebuild' }, undefined, {
     ...options,
     createRelease: async (candidate) => {
       assert.equal(candidate.resumeRevision, first);
+      assert.equal(candidate.resumeEnglishRevision, firstEnglish);
       return 'b'.repeat(40);
     },
   });
   await engine.runTransaction(state, { requestId: 'resume-3', operation: 'resume', resumeRevision: null }, undefined, options);
   assert.equal(state.resumeRevision, null);
+  assert.equal(state.resumeEnglishRevision, null);
   assert.equal(state.articles[id].snapshot, 'existing-article');
 });
 
