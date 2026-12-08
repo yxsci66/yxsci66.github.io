@@ -71,7 +71,7 @@ export async function prepareResume(
 }
 
 function resumeCharacters(document: ResumeDocument, ownerName: string, english?: ResumeDocument | null): string {
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 @.+()-_|•·';
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 @.+()'-_|•·";
   const generatedHeadings = Object.values(resumeWorkHeadings).join('');
   const content = JSON.stringify(document) + (english ? JSON.stringify(english) : '');
   return [...new Set([...content, ...ownerName, ...alphabet, ...generatedHeadings])].sort().join('');
@@ -85,7 +85,7 @@ export async function prepareResumeDocument(
 ): Promise<string[]> {
   requireValue(isValidPassphrase(passphrase), 'Invalid resume export passphrase');
   const revision = randomBytes(32).toString('hex');
-  const details: ResumeOwner = { name: source.ownerName, phone: source.ownerPhone };
+  const details: ResumeOwner = { name: source.ownerName, phone: source.ownerPhone, englishName: english?.exportName };
   const publicCharacters = resumeCharacters(source.document, source.ownerName, english?.document);
   if (source.fullDocument || english?.fullDocument) {
     details.full = { document: source.fullDocument ?? source.document, fonts: { regular: '', bold: '' } };

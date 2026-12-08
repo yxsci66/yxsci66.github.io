@@ -12,9 +12,9 @@ PDF 中文字体来自 [Noto Sans SC](https://github.com/google/fonts/tree/2894a
 
 ## 中英文原稿和导出
 
-Pages CMS 分别使用「中文简历原稿」和「英文简历原稿」，文件位于私有仓库的 `resume/resume.md` 和 `resume/resume-en.md`。保存任一原稿会通过既有简历发布流程校验并发布。英文首部只需要 `resumeVersion: 1` 和 `publish: true`，H1 写公开名字和英文职位，邮箱和中文版一致。仍在任职的英文日期可写作 `2024.01 - Present`。
+Pages CMS 分别使用「中文简历原稿」和「英文简历原稿」，文件位于私有仓库的 `resume/resume.md` 和 `resume/resume-en.md`。保存任一原稿会通过既有简历发布流程校验并发布。英文首部只需要 `resumeVersion: 1` 和 `publish: true`，H1 写公开名字和英文职位，邮箱和中文版一致。仍在任职的英文日期可写作 `2024.01 - Present`。可选的 `exportName` 控制本人解锁后的英文预览、PDF 署名和文件名，随本人数据加密。
 
-公开英文版使用 `/resume/#en`，本人导出英文版使用 `/resume/owner/#en`。英文和中文分别使用各自原稿里的 `::: hidden`，隐藏段落随本人导出数据加密发布。解锁后，预览和 PDF 使用当前语言和隐藏开关的设置。英文设置 `publish: false` 时会收起英文入口，中文仍可发布；中文撤回时两个版本一并撤回。
+公开英文版使用 `/resume/#en`，本人导出英文版使用 `/resume/owner/#en`。英文和中文分别使用各自原稿里的 `::: hidden`，隐藏段落随本人导出数据加密发布。解锁后，预览和 PDF 使用当前语言和隐藏开关的设置。英文 PDF 优先排为单页 A4，超出紧凑版容量时自动分页。英文设置 `publish: false` 时会收起英文入口，中文仍可发布；中文撤回时两个版本一并撤回。
 
 ## 在网页和 PDF 中隐藏内容
 

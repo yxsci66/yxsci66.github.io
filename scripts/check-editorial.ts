@@ -69,7 +69,7 @@ try {
   assert.ok(!readFileSync(resolve(output, 'resume/owner/index.html'), 'utf8').includes('id="owner-english-data"'), 'A resume without an English source has no English export data');
 
   const english = parseEnglishResumeSource([
-    '---', 'resumeVersion: 1', 'publish: true', '---',
+    '---', 'resumeVersion: 1', 'publish: true', 'exportName: Fixture(Harlan)', '---',
     '# Example Engineer · Agent Engineer', '', '[fixture@example.test](mailto:fixture@example.test)', '',
     'Agent development for business workflows.' + '\\\n' + '[Online Resume](https://example.test/resume/#en)', '',
     '## Work Experience', '', '### Example Company · 2026.01 - 2026.11',
@@ -90,7 +90,7 @@ try {
   assert.ok(!readFileSync(resolve(output, 'sitemap-0.xml'), 'utf8').includes('/resume/en/'), 'The redirect is not a separate indexed page');
   await sealOutput(output, [
     ...resumeForbidden, 'HiddenEntryCanary', 'HiddenProjectCanary', 'hidden-resume-entry', 'hidden-resume-project', '龘字仅用于全文导出验收',
-    'EnglishHiddenEntryCanary', 'EnglishHiddenProjectCanary', 'EnglishHiddenProjectDetails', 'Ångström',
+    'Fixture(Harlan)', 'EnglishHiddenEntryCanary', 'EnglishHiddenProjectCanary', 'EnglishHiddenProjectDetails', 'Ångström',
     'hidden-english-resume-entry', 'hidden-english-resume-project',
   ]);
   await verifyOutput(output);

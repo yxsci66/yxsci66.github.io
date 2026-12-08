@@ -8,21 +8,36 @@ interface FontMetrics { widthOfTextAtSize(text: string, size: number): number }
 type Face = 'regular' | 'bold';
 export interface ResumePdfRun { text: string; x: number; top: number; size: number; face: Face; italic: boolean; href?: string; color: 'ink' | 'accent' | 'muted' }
 export interface ResumePdfPage { runs: ResumePdfRun[]; rules: number[] }
+export interface ResumePdfOptions { fitOnePage?: boolean }
+
+interface LayoutProfile {
+  margin: number;
+  bodySize: number;
+  lineHeight: number;
+  spacing: number;
+}
+
 const pageWidth = 595.28;
 const pageHeight = 841.89;
-const margin = 36;
-const bodySize = 9.3;
-const lineHeight = 13;
+const standardProfile: LayoutProfile = { margin: 36, bodySize: 9.3, lineHeight: 13, spacing: 1 };
+const compactProfiles: LayoutProfile[] = [
+  { margin: 29, bodySize: 9.3, lineHeight: 12, spacing: 0.92 },
+  { margin: 25, bodySize: 8.8, lineHeight: 11.1, spacing: 0.82 },
+  { margin: 24, bodySize: 8.3, lineHeight: 10.2, spacing: 0.72 },
+];
 
-/** Pure layout keeps all text in model order and creates a fresh A4 page before overflow. */
-export function layoutResumePdf(document: ResumeDocument, phone: string, fonts: Record<Face, FontMetrics>): ResumePdfPage[] {
+function layoutWithProfile(
+  document: ResumeDocument, phone: string, fonts: Record<Face, FontMetrics>, profile: LayoutProfile,
+): ResumePdfPage[] {
+  const { margin, bodySize, lineHeight, spacing } = profile;
+  const headingLeading = (size: number, leading: number) => Math.max(size + 2, leading * spacing);
   const pages: ResumePdfPage[] = [{ runs: [], rules: [] }];
   let top = margin;
   const current = () => pages[pages.length - 1];
   const ensure = (height: number) => {
     if (top + height > pageHeight - margin) { pages.push({ runs: [], rules: [] }); top = margin; }
   };
-  const gap = (height: number) => { top += height; };
+  const gap = (height: number) => { top += height * spacing; };
   const text = (inlines: ResumeInline[], options: { size?: number; indent?: number; bold?: boolean; color?: ResumePdfRun['color']; leading?: number } = {}) => {
     const size = options.size ?? bodySize;
     const leading = options.leading ?? lineHeight;
@@ -62,16 +77,16 @@ export function layoutResumePdf(document: ResumeDocument, phone: string, fonts: 
   };
   const plain = (value: string): ResumeInline[] => [{ type: 'text', text: value }];
 
-  text(plain(document.name), { size: 25, leading: 31, bold: true, color: 'accent' });
-  text(plain(document.role), { size: 12, leading: 18, bold: true });
+  text(plain(document.name), { size: 25, leading: headingLeading(25, 31), bold: true, color: 'accent' });
+  text(plain(document.role), { size: 12, leading: headingLeading(12, 18), bold: true });
   text([{ type: 'link', text: document.email, href: `mailto:${document.email}` }, ...(phone ? [{ type: 'text' as const, text: `  |  ${phone}` }] : [])], { color: 'muted' });
   gap(8);
   text(document.intro);
   gap(4);
   for (const section of document.sections) {
-    ensure(42);
+    ensure(42 * spacing);
     gap(6);
-    text(plain(section.title), { size: 12, leading: 18, bold: true, color: 'accent' });
+    text(plain(section.title), { size: 12, leading: Math.max(16, 18 * spacing), bold: true, color: 'accent' });
     current().rules.push(top - 2);
     gap(3);
     for (const block of section.blocks) {
@@ -83,7 +98,7 @@ export function layoutResumePdf(document: ResumeDocument, phone: string, fonts: 
         }
       } else if (block.type === 'company') {
         const size = 10.4;
-        const leading = 16;
+        const leading = headingLeading(size, 16);
         const dateX = pageWidth - margin - fonts.bold.widthOfTextAtSize(block.date, size);
         ensure(2 * leading);
         text(plain(block.title), { size, leading, bold: true });
@@ -95,14 +110,34 @@ export function layoutResumePdf(document: ResumeDocument, phone: string, fonts: 
           text: block.date, x: dateX, top: fitsOnTitleLine ? title.top : top,
           size, face: 'bold', italic: false, color: 'ink',
         });
-        if (!fitsOnTitleLine) gap(leading);
+        if (!fitsOnTitleLine) top += leading;
       } else if (block.type === 'project') {
-        ensure(30);
-        text(plain(block.title), { size: 10, leading: 15, bold: true });
+        ensure(30 * spacing);
+        text(plain(block.title), { size: 10, leading: headingLeading(10, 15), bold: true });
       }
     }
   }
   return pages;
+}
+
+function chooseResumePdfLayout(
+  document: ResumeDocument, phone: string, fonts: Record<Face, FontMetrics>, options: ResumePdfOptions,
+): { pages: ResumePdfPage[]; margin: number } {
+  const pages = layoutWithProfile(document, phone, fonts, standardProfile);
+  if (options.fitOnePage && pages.length > 1) {
+    for (const profile of compactProfiles) {
+      const compactPages = layoutWithProfile(document, phone, fonts, profile);
+      if (compactPages.length === 1) return { pages: compactPages, margin: profile.margin };
+    }
+  }
+  return { pages, margin: standardProfile.margin };
+}
+
+/** Pure layout keeps all text in model order and creates a fresh A4 page before overflow. */
+export function layoutResumePdf(
+  document: ResumeDocument, phone: string, fonts: Record<Face, FontMetrics>, options: ResumePdfOptions = {},
+): ResumePdfPage[] {
+  return chooseResumePdfLayout(document, phone, fonts, options).pages;
 }
 
 function color(hex: string) {
@@ -110,7 +145,9 @@ function color(hex: string) {
 }
 
 /** Browser-local PDF with embedded CJK fonts and selectable text (no DOM screenshot). */
-export async function renderResumePdf(document: ResumeDocument, phone: string, bytes: ResumePdfFonts): Promise<Uint8Array<ArrayBuffer>> {
+export async function renderResumePdf(
+  document: ResumeDocument, phone: string, bytes: ResumePdfFonts, options: ResumePdfOptions = {},
+): Promise<Uint8Array<ArrayBuffer>> {
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);
   const fonts = {
@@ -122,7 +159,7 @@ export async function renderResumePdf(document: ResumeDocument, phone: string, b
   pdf.setTitle(`${document.name} · ${document.role}`);
   pdf.setAuthor(document.name);
   pdf.setCreator("Harlan's World");
-  const pages = layoutResumePdf(document, phone, fonts);
+  const { pages, margin } = chooseResumePdfLayout(document, phone, fonts, options);
   for (const layout of pages) {
     const page = pdf.addPage([pageWidth, pageHeight]);
     page.drawRectangle({ x: 0, y: 0, width: pageWidth, height: pageHeight, color: color(resumeTheme.paper) });

@@ -80,3 +80,38 @@ test('explicit Markdown line break moves the linked label to a new PDF line', ()
   assert.equal(link.x, sentence.x);
   assert.ok(link.top > sentence.top);
 });
+
+
+test('one-page layout keeps every bullet, date, emphasis and link when a compact profile fits', () => {
+  const bullets = Array.from({ length: 49 }, (_, index) => [{ type: 'text' as const, text: 'Project contribution ' + (index + 1) }]);
+  const extended: ResumeDocument = {
+    ...document,
+    sections: [...document.sections, { title: 'Selected work', blocks: [{ type: 'list', items: bullets }] }],
+  };
+  assert.ok(layoutResumePdf(extended, '', fonts).length > 1);
+
+  const pages = layoutResumePdf(extended, '', fonts, { fitOnePage: true });
+  assert.equal(pages.length, 1);
+  const { runs } = pages[0];
+  assert.deepEqual(runs.filter(run => run.text.startsWith('· Project contribution ')).map(run => run.text), bullets.map(([bullet]) => '· ' + bullet.text));
+  assert.ok(runs.some(run => run.text === '2022.01 – 2026.01' && run.face === 'bold'));
+  assert.ok(runs.some(run => run.text === '稳定交付' && run.face === 'bold'));
+  assert.ok(runs.some(run => run.href === 'https://example.invalid/'));
+  for (const run of runs) {
+    assert.ok(run.top >= 24 && run.top + run.size <= 841.89 - 24);
+    assert.ok(run.x >= 24 && run.x + metrics.widthOfTextAtSize(run.text, run.size) <= 595.28 - 24 + 0.01);
+  }
+});
+
+test('content that cannot fit on one page falls back to the standard paginated layout', () => {
+  const extended: ResumeDocument = {
+    ...document,
+    sections: [{ title: 'Selected work', blocks: [{
+      type: 'list',
+      items: Array.from({ length: 100 }, (_, index) => [{ type: 'text', text: 'Project contribution ' + (index + 1) }]),
+    }] }],
+  };
+  const pages = layoutResumePdf(extended, '', fonts, { fitOnePage: true });
+  assert.ok(pages.length > 1);
+  assert.deepEqual(pages, layoutResumePdf(extended, '', fonts));
+});

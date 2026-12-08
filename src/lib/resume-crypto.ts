@@ -1,4 +1,4 @@
-import { validateResumeDocument, type ResumeDocument } from './resume-dsl.ts';
+import { isEnglishResumeExportName, validateResumeDocument, type ResumeDocument } from './resume-dsl.ts';
 import { isValidPassphrase } from './passphrase.ts';
 
 const kdfIterations = 600_000;
@@ -20,6 +20,7 @@ export type ResumeOwnerEnvelope = (ResumeOwnerCiphertext & { version: 2 }) | Res
 export interface ResumeOwner {
   name: string;
   phone: string;
+  englishName?: string;
   full?: { document: ResumeDocument; englishDocument?: ResumeDocument; fonts: { regular: string; bold: string } };
 }
 
@@ -146,8 +147,9 @@ export async function encryptResumeOwner(owner: ResumeOwner, passphrase: string,
   try {
     const aad = additionalData(3, revision);
     validateName(owner.name);
+    if (owner.englishName !== undefined) check(isEnglishResumeExportName(owner.englishName));
     if (owner.full !== undefined) validateFull(owner.full);
-    plaintext = encoder.encode(JSON.stringify({ name: owner.name, phone: normalizePhone(owner.phone), full: owner.full }));
+    plaintext = encoder.encode(JSON.stringify({ name: owner.name, phone: normalizePhone(owner.phone), englishName: owner.englishName, full: owner.full }));
     check(plaintext.length <= maxOwnerBytes);
     const salt = crypto.getRandomValues(new Uint8Array(16));
     const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -181,9 +183,10 @@ export async function decryptResumeOwner(envelope: ResumeOwnerEnvelope, passphra
     plaintext = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: aad, tagLength: 128 }, key, ciphertext));
     const owner = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plaintext)) as ResumeOwner;
     validateName(owner.name);
+    if (owner.englishName !== undefined) check(isEnglishResumeExportName(owner.englishName));
     check(normalizePhone(owner.phone) === owner.phone);
     if (owner.full !== undefined) validateFull(owner.full);
-    check(Object.keys(owner).length === (owner.full === undefined ? 2 : 3));
+    check(Object.keys(owner).length === 2 + Number(owner.full !== undefined) + Number(owner.englishName !== undefined));
     return owner;
   } catch {
     throw new Error(invalidOwner);

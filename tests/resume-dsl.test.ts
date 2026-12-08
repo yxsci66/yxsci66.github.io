@@ -319,7 +319,7 @@ test('separate English Markdown inherits the public identity and isolates transl
   const chinese = parseResumeSource(source, { includeHidden: true });
   assert.ok(chinese.publish);
   const english = [
-    '---', 'resumeVersion: 1', 'publish: true', '---',
+    '---', 'resumeVersion: 1', 'publish: true', 'exportName: Fixture(Harlan)', '---',
     '# 示例候选人 · Software Engineer', '',
     '[candidate@example.invalid](mailto:candidate@example.invalid)', '',
     'Public introduction.', '', '## Work Experience', '',
@@ -330,6 +330,9 @@ test('separate English Markdown inherits the public identity and isolates transl
   assert.ok(result?.fullDocument);
   assert.equal(result.document.name, chinese.document.name);
   assert.equal(result.document.email, chinese.document.email);
+  assert.equal(result.exportName, 'Fixture(Harlan)');
+  assert.doesNotMatch(JSON.stringify(result.document), /Fixture/);
+  assert.throws(() => parseEnglishResumeSource(english.replace('Fixture(Harlan)', 'Fixture/other'), chinese));
   assert.doesNotMatch(JSON.stringify(result.document), /PrivateEnglishResumeTestCanary/);
   assert.match(JSON.stringify(result.fullDocument), /PrivateEnglishResumeTestCanary/);
   assert.equal(parseEnglishResumeSource(english.replace('publish: true', 'publish: false'), chinese), null);
