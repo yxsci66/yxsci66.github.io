@@ -584,9 +584,19 @@ main:focus {
 }
 .prose blockquote {
   border-left:2px solid var(--accent);
-  padding:1px 24px;
+  padding:.625em 24px;
   color:var(--muted);
-  font-family:var(--serif)
+  font-family:var(--serif);
+  line-height:1.6
+}
+.prose blockquote > p {
+  margin-block:.5em
+}
+.prose blockquote > :first-child {
+  margin-block-start:0
+}
+.prose blockquote > :last-child {
+  margin-block-end:0
 }
 .prose code {
   font-family:Consolas,'Cascadia Code',monospace;
